@@ -337,6 +337,10 @@ local function resource_name(resource)
         return '';
     end
 
+    if (type(resource.Name) == 'string') then
+        return clean_string(resource.Name);
+    end
+
     return clean_string(resource.Name[bridge.language] or resource.Name[1] or resource.Name[0] or '');
 end
 
@@ -346,6 +350,304 @@ local function resource_string(resources, table_name, id)
     end
 
     return clean_string(safe_read(function () return resources:GetString(table_name, id); end, ''));
+end
+
+local resource_type_aliases = {
+    item = 'item',
+    items = 'item',
+    spell = 'spell',
+    spells = 'spell',
+    ability = 'ability',
+    abilities = 'ability',
+    ['job-ability'] = 'ability',
+    ['job-abilities'] = 'ability',
+    buff = 'status',
+    buffs = 'status',
+    status = 'status',
+    statuses = 'status',
+    effect = 'status',
+    effects = 'status',
+    zone = 'zone',
+    zones = 'zone',
+    ['key-item'] = 'key_item',
+    ['key-items'] = 'key_item',
+    keyitem = 'key_item',
+    keyitems = 'key_item',
+};
+
+local resource_string_tables = {
+    status = 'buffs.names',
+    zone = 'zones.names',
+    key_item = 'keyitems.names',
+};
+
+local resource_default_scan_max = {
+    item = 8192,
+    spell = 1024,
+    ability = 1024,
+    status = 1024,
+    zone = 4096,
+    key_item = 4096,
+};
+
+local resource_scan_max = {
+    item = 65535,
+    spell = 1024,
+    ability = 1024,
+    status = 1024,
+    zone = 4096,
+    key_item = 4096,
+};
+
+local function normalize_resource_type(value)
+    local key = clean_string(value):lower():gsub('_', '-'):gsub('%s+', '-');
+    return resource_type_aliases[key];
+end
+
+local function supported_resource_types_json()
+    return json_string_array({
+        'item',
+        'spell',
+        'ability',
+        'status',
+        'zone',
+        'key_item',
+    });
+end
+
+local function resource_id_from_object(resource_type, object, fallback)
+    if (object == nil) then
+        return fallback;
+    end
+
+    if (resource_type == 'spell') then
+        return safe_read(function () return object.Index; end, safe_read(function () return object.Id; end, fallback));
+    end
+
+    return safe_read(function () return object.Id; end, safe_read(function () return object.Index; end, fallback));
+end
+
+local function get_resource_by_id(resources, resource_type, id)
+    if (id == nil) then
+        return nil;
+    end
+
+    if (resource_type == 'item') then
+        return safe_read(function () return resources:GetItemById(id); end, nil);
+    end
+
+    if (resource_type == 'spell') then
+        return safe_read(function () return resources:GetSpellById(id); end, nil);
+    end
+
+    if (resource_type == 'ability') then
+        return safe_read(function () return resources:GetAbilityById(id); end, nil);
+    end
+
+    local table_name = resource_string_tables[resource_type];
+    if (table_name ~= nil) then
+        local name = resource_string(resources, table_name, id);
+        if (#name > 0) then
+            return name;
+        end
+    end
+
+    return nil;
+end
+
+local function get_resource_by_name(resources, resource_type, name)
+    if (name == nil or #name == 0) then
+        return nil;
+    end
+
+    if (resource_type == 'item') then
+        return safe_read(function () return resources:GetItemByName(name, 0); end, nil) or safe_read(function () return resources:GetItemByName(name); end, nil);
+    end
+
+    if (resource_type == 'spell') then
+        return safe_read(function () return resources:GetSpellByName(name, 0); end, nil);
+    end
+
+    if (resource_type == 'ability') then
+        return safe_read(function () return resources:GetAbilityByName(name, 0); end, nil);
+    end
+
+    local table_name = resource_string_tables[resource_type];
+    if (table_name ~= nil) then
+        local id = safe_read(function () return resources:GetString(table_name, name, 2); end, nil);
+        id = tonumber(id);
+        if (id ~= nil) then
+            id = math.floor(id);
+            local resolved_name = resource_string(resources, table_name, id);
+            if (#resolved_name > 0) then
+                return { Id = id, Name = resolved_name };
+            end
+        end
+    end
+
+    return nil;
+end
+
+local function resource_match_name(resources, resource_type, object, fallback_id)
+    if (type(object) == 'string') then
+        return clean_string(object);
+    end
+
+    if (object ~= nil) then
+        return resource_name(object);
+    end
+
+    local table_name = resource_string_tables[resource_type];
+    if (table_name ~= nil) then
+        return resource_string(resources, table_name, fallback_id);
+    end
+
+    return '';
+end
+
+local function resource_match_json(resources, resource_type, object, fallback_id)
+    local id = resource_id_from_object(resource_type, object, fallback_id);
+    local name = resource_match_name(resources, resource_type, object, id);
+
+    if (id == nil or #name == 0) then
+        return nil, nil;
+    end
+
+    local fields = { };
+    append_json_field(fields, 'type', resource_type);
+    append_json_field(fields, 'id', id);
+    append_json_field(fields, 'name', name);
+
+    if (resource_type == 'item' and type(object) ~= 'string') then
+        append_json_field(fields, 'resourceId', safe_read(function () return object.ResourceId; end, nil));
+        append_json_field(fields, 'flags', safe_read(function () return object.Flags; end, nil));
+        append_json_field(fields, 'stackSize', safe_read(function () return object.StackSize; end, nil));
+        append_json_field(fields, 'category', safe_read(function () return object.Type; end, nil));
+        append_json_field(fields, 'level', safe_read(function () return object.Level; end, nil));
+        append_json_field(fields, 'itemLevel', safe_read(function () return object.ItemLevel; end, nil));
+    elseif (resource_type == 'spell' and type(object) ~= 'string') then
+        append_json_field(fields, 'resourceId', safe_read(function () return object.Id; end, nil));
+        append_json_field(fields, 'mpCost', safe_read(function () return object.ManaCost; end, safe_read(function () return object.MpCost; end, nil)));
+        append_json_field(fields, 'castTime', safe_read(function () return object.CastTime; end, nil));
+        append_json_field(fields, 'recastDelay', safe_read(function () return object.RecastDelay; end, nil));
+        append_json_field(fields, 'element', safe_read(function () return object.Element; end, nil));
+        append_json_field(fields, 'skill', safe_read(function () return object.Skill; end, nil));
+        append_json_field(fields, 'targets', safe_read(function () return object.Targets; end, nil));
+    elseif (resource_type == 'ability' and type(object) ~= 'string') then
+        append_json_field(fields, 'recastTimerId', safe_read(function () return object.RecastTimerId; end, nil));
+        append_json_field(fields, 'recastTime', safe_read(function () return object.RecastTime; end, nil));
+        append_json_field(fields, 'category', safe_read(function () return object.Type; end, nil));
+        append_json_field(fields, 'targets', safe_read(function () return object.Targets; end, nil));
+    end
+
+    return ('{%s}'):fmt(table.concat(fields, ',')), id;
+end
+
+local function append_resource_match(matches, seen, resources, resource_type, object, fallback_id)
+    local json, id = resource_match_json(resources, resource_type, object, fallback_id);
+    if (json == nil or id == nil) then
+        return;
+    end
+
+    local key = tostring(id);
+    if (seen[key]) then
+        return;
+    end
+
+    seen[key] = true;
+    table.insert(matches, json);
+end
+
+local function resource_lookup_query_json(id, name, limit, scan_max, scanned)
+    local fields = { };
+    append_json_field(fields, 'id', id);
+    append_json_field(fields, 'name', name);
+    append_json_field(fields, 'limit', limit);
+    append_json_field(fields, 'scanMax', scan_max);
+    append_json_field(fields, 'scanned', scanned);
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function resource_lookup_json(params)
+    track_endpoint('resourceLookup');
+
+    local resource_type = normalize_resource_type(params.type or params.kind or params.resourcetype);
+    if (resource_type == nil) then
+        local fields = { };
+        append_json_field(fields, 'ok', false);
+        append_json_field(fields, 'error', 'Resource type is required. Supported types: item, spell, ability, status, zone, key_item.');
+        append_json_raw_field(fields, 'supportedTypes', supported_resource_types_json());
+        return ('{%s}'):fmt(table.concat(fields, ','));
+    end
+
+    local query = clean_string(params.query);
+    local id = tonumber(params.id);
+    local name = clean_string(params.name);
+    if (id == nil and #query > 0 and tonumber(query) ~= nil) then
+        id = tonumber(query);
+    elseif (#name == 0 and #query > 0) then
+        name = query;
+    end
+
+    if (id ~= nil) then
+        id = math.floor(id);
+    end
+
+    if (id == nil and #name < 2) then
+        local fields = { };
+        append_json_field(fields, 'ok', false);
+        append_json_field(fields, 'error', 'Provide a numeric id or a name/query of at least 2 characters.');
+        append_json_field(fields, 'type', resource_type);
+        return ('{%s}'):fmt(table.concat(fields, ','));
+    end
+
+    local limit = bounded_number(params.limit, 10, 1, 50);
+    local scan_max = bounded_number(params.scanmax, resource_default_scan_max[resource_type] or 0, 0, resource_scan_max[resource_type] or 0);
+    local resources = AshitaCore:GetResourceManager();
+    local matches = { };
+    local seen = { };
+    local scanned = 0;
+
+    if (id ~= nil) then
+        append_resource_match(matches, seen, resources, resource_type, get_resource_by_id(resources, resource_type, id), id);
+    else
+        local exact = get_resource_by_name(resources, resource_type, name);
+        if (exact ~= nil) then
+            append_resource_match(matches, seen, resources, resource_type, exact, nil);
+        end
+
+        local query_lower = name:lower();
+        for scan_id = 0, scan_max, 1 do
+            if (#matches >= limit) then
+                break;
+            end
+
+            local object = get_resource_by_id(resources, resource_type, scan_id);
+            local match_name = resource_match_name(resources, resource_type, object, scan_id);
+            scanned = scan_id;
+
+            if (#match_name > 0 and match_name:lower():find(query_lower, 1, true) ~= nil) then
+                append_resource_match(matches, seen, resources, resource_type, object, scan_id);
+            end
+        end
+    end
+
+    local fields = { };
+    append_json_field(fields, 'ok', true);
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_field(fields, 'type', resource_type);
+    append_json_raw_field(fields, 'query', resource_lookup_query_json(id, name, limit, scan_max, scanned));
+    append_json_field(fields, 'resolved', #matches > 0);
+    append_json_field(fields, 'count', #matches);
+    append_json_raw_field(fields, 'matches', json_array(matches));
+
+    if (#matches == 0) then
+        append_json_field(fields, 'warning', 'No matching local Ashita resource was found.');
+    end
+
+    return ('{%s}'):fmt(table.concat(fields, ','));
 end
 
 local function seconds_from_recast_timer(timer)
@@ -1496,6 +1798,11 @@ local function handle_http_request(client, line)
 
     if (path == '/known-spells-abilities') then
         send_http_response(client, 200, 'application/json; charset=utf-8', known_spells_abilities_json(params));
+        return true;
+    end
+
+    if (path == '/resource-lookup') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', resource_lookup_json(params));
         return true;
     end
 
