@@ -1,0 +1,185 @@
+# AshitaMCP
+
+Read-only MCP bridge for asking AI clients about local CatsEyeXI/Ashita game state.
+
+This v1 intentionally has no web UI and no in-game action surface:
+
+- `ashitamcp/` is an Ashita addon that listens only on `127.0.0.1:19771` and exposes read-only JSON endpoints.
+- `src/AshitaMcp.Server/` is a C#/.NET stdio MCP server that calls those endpoints only when an MCP tool is invoked.
+
+The addon does not call `QueueCommand`, inject packets, feed input, move inventory, use items, buy items, sell items, or automate gameplay.
+
+The addon keeps a tiny local listener alive, but it does not poll inventory or player state. AshitaCore memory is read only when something calls a local endpoint.
+
+## Local Endpoint Contract
+
+```text
+http://127.0.0.1:19771/status
+http://127.0.0.1:19771/inventory
+http://127.0.0.1:19771/inventory-summary
+http://127.0.0.1:19771/player
+http://127.0.0.1:19771/key-items
+http://127.0.0.1:19771/game-state
+http://127.0.0.1:19771/position-state
+http://127.0.0.1:19771/mission-state
+http://127.0.0.1:19771/target-state
+http://127.0.0.1:19771/party-state
+http://127.0.0.1:19771/buffs-and-recasts
+http://127.0.0.1:19771/known-spells-abilities
+http://127.0.0.1:19771/equipment-state
+http://127.0.0.1:19771/visible-entities
+http://127.0.0.1:19771/chat-log-tail
+```
+
+Override the endpoint used by the C# MCP server when needed:
+
+```text
+ASHITAMCP_BASE_URL=http://127.0.0.1:19771
+```
+
+The inventory response schema is stable for v1:
+
+```json
+{
+  "schema": 1,
+  "capturedAt": "2026-07-15T20:00:00Z",
+  "character": "Eflfk",
+  "containers": [
+    {
+      "id": 0,
+      "name": "Inventory",
+      "max": 80,
+      "count": 12,
+      "items": [
+        {
+          "slot": 1,
+          "id": 536,
+          "index": 1234,
+          "name": "fire crystal",
+          "count": 12,
+          "flags": 0,
+          "price": 0
+        }
+      ]
+    }
+  ]
+}
+```
+
+## Install Addon
+
+From this folder:
+
+```powershell
+.\install.ps1
+```
+
+In game:
+
+```text
+/addon load ashitamcp
+/amcp status
+```
+
+Manual endpoint checks:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:19771/status
+Invoke-RestMethod http://127.0.0.1:19771/inventory
+Invoke-RestMethod 'http://127.0.0.1:19771/inventory-summary?limit=250&duplicateLimit=100'
+Invoke-RestMethod http://127.0.0.1:19771/player
+Invoke-RestMethod 'http://127.0.0.1:19771/key-items?names=Rhapsody%20in%20White,Chocobo%20license'
+Invoke-RestMethod http://127.0.0.1:19771/game-state
+Invoke-RestMethod http://127.0.0.1:19771/position-state
+Invoke-RestMethod http://127.0.0.1:19771/mission-state
+Invoke-RestMethod http://127.0.0.1:19771/target-state
+Invoke-RestMethod http://127.0.0.1:19771/party-state
+Invoke-RestMethod http://127.0.0.1:19771/buffs-and-recasts
+Invoke-RestMethod 'http://127.0.0.1:19771/known-spells-abilities?spells=Sneak,Invisible,Warp'
+Invoke-RestMethod http://127.0.0.1:19771/equipment-state
+Invoke-RestMethod 'http://127.0.0.1:19771/visible-entities?maxDistance=50&limit=25'
+Invoke-RestMethod 'http://127.0.0.1:19771/chat-log-tail?lines=25'
+```
+
+## Run MCP Server Manually
+
+From this repository:
+
+```powershell
+dotnet run --project .\src\AshitaMcp.Server\AshitaMcp.Server.csproj
+```
+
+The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved for MCP protocol messages.
+
+## MCP Tools
+
+- `bridge_status` - checks the local Ashita endpoint without reading inventory.
+- `inventory_list` - lists all inventory items, optionally scoped to one container.
+- `inventory_summary` - returns aggregate slot usage, item totals, and duplicate stacks.
+- `inventory_search` - searches item names or numeric item ids.
+- `inventory_count` - totals matching item stacks/counts.
+- `inventory_get_item` - returns one item by container and slot.
+- `player_state` - returns character, nation/rank, jobs, zone, and position.
+- `position_state` - returns current zone, local position, heading, movement speed, and self entity state.
+- `key_item_check` - checks explicit key item names or ids.
+- `game_state` - returns player state plus curated mission-relevant key items.
+- `target_state` - returns current target/subtarget/focus target state.
+- `party_state` - returns party/alliance HP/MP/TP, jobs, zones, and target indexes.
+- `buffs_and_recasts` - returns active player buffs plus ability and spell recasts.
+- `known_spells_abilities` - checks explicit spell, ability, weapon skill, trait, and pet command knowledge.
+- `equipment_state` - returns equipped items by slot.
+- `visible_entities` - returns nearby rendered entities with bounded distance and result count.
+- `chat_log_tail` - returns recent local Ashita chat log lines for the current character.
+- `mission_guides` - lists mission guides currently built into the server.
+- `mission_state` - returns observed mission context and explicit limitations from live read-only state.
+- `mission_next_step` - suggests a conservative next mission step from live read-only state plus a built-in guide.
+
+Mission guidance is intentionally confidence-gated. AshitaCore exposes useful player state and key-item checks, but this bridge does not currently have a direct supported endpoint for the in-game mission log or hidden mission variables. The `/mission-state` endpoint returns the observed state, candidate guide hints, and warnings; when the current mission or exact substep is not observable, `mission_next_step` reports low confidence and returns missing state instead of pretending to know.
+
+The initial built-in guide seed is Windurst Mission 2-1, `Lost for Words`, sourced from BG Wiki. Add more guides as plain data/code reviewable records; do not add any action-taking behavior.
+
+`chat_log_tail` reads the local Ashita chat log file for the current character and date. It is useful for context, but it can include private tells, linkshell messages, party chat, and other local chat history. Treat it as sensitive local data and only expose this MCP server to trusted local clients.
+
+## Example MCP Client Config
+
+Build first, then point the MCP client at the built DLL so no restore/build output can interfere with stdio protocol messages:
+
+```powershell
+dotnet build .\src\AshitaMcp.Server\AshitaMcp.Server.csproj
+```
+
+Use an absolute path from your own checkout. Relative to the root
+`FinalFantasyXI` workspace directory, the built DLL is at:
+
+```text
+ashitamcp\src\AshitaMcp.Server\bin\Debug\net10.0\AshitaMcp.Server.dll
+```
+
+Example MCP client shape:
+
+```json
+{
+  "mcpServers": {
+    "ashitamcp": {
+      "command": "dotnet",
+      "args": [
+        "<workspace-root>\\ashitamcp\\src\\AshitaMcp.Server\\bin\\Debug\\net10.0\\AshitaMcp.Server.dll"
+      ]
+    }
+  }
+}
+```
+
+For a published executable, point the MCP client at the `.exe` instead of `dotnet run`.
+
+## Build
+
+```powershell
+dotnet build .\src\AshitaMcp.Server\AshitaMcp.Server.csproj
+```
+
+## Policy Boundary
+
+This is intended to stay inside CatsEyeXI's information-display pattern: local read-only inventory querying that mirrors the same `GetInventory():GetContainerItem(...)` style used by approved addons such as `find`.
+
+Strongly warn and stop before adding any behavior that could perform actions or be interpreted as automation, including command queuing, packet injection, input simulation, item movement, item use, buying, selling, unattended loops, or detection evasion.

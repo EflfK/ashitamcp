@@ -1,0 +1,119 @@
+using System.ComponentModel;
+using System.Text.Json;
+using ModelContextProtocol.Server;
+
+namespace AshitaMcp.Server;
+
+[McpServerToolType]
+public static class ReadOnlyStateTools
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = false,
+    };
+
+    [McpServerTool]
+    [Description("Returns the current target, subtarget, focus target, and target window state from AshitaCore. Returns JSON.")]
+    public static string target_state() =>
+        ReadEndpoint("/target-state", "target state");
+
+    [McpServerTool]
+    [Description("Returns the player's current zone, local position, heading, movement speed, and self entity state from AshitaCore. Returns JSON.")]
+    public static string position_state() =>
+        ReadEndpoint("/position-state", "position state");
+
+    [McpServerTool]
+    [Description("Returns party and alliance member HP/MP/TP, jobs, zone, and target indexes from AshitaCore. Returns JSON.")]
+    public static string party_state() =>
+        ReadEndpoint("/party-state", "party state");
+
+    [McpServerTool]
+    [Description("Returns the local player's current buffs plus active ability and spell recasts. Returns JSON.")]
+    public static string buffs_and_recasts(
+        [Description("When true, include zero-value spell and ability timers. Defaults to false because that response is large.")] bool includeZero = false)
+    {
+        var endpoint = WithQuery("/buffs-and-recasts", ("includeZero", includeZero ? "true" : null));
+        return ReadEndpoint(endpoint, "buffs and recasts");
+    }
+
+    [McpServerTool]
+    [Description("Checks whether the player knows explicit spells, abilities, weapon skills, traits, or pet commands. Returns JSON.")]
+    public static string known_spells_abilities(
+        [Description("Optional comma-separated spell names or ids, such as 'Sneak,Invisible,Warp'.")] string? spells = null,
+        [Description("Optional comma-separated ability names or ids, such as 'Provoke,Steal'.")] string? abilities = null,
+        [Description("Optional comma-separated weapon skill names or ids. Numeric ids are the most reliable.")] string? weaponSkills = null,
+        [Description("Optional comma-separated trait ids. Numeric ids are required by AshitaCore.")] string? traits = null,
+        [Description("Optional comma-separated pet command names or ids. Numeric ids are the most reliable.")] string? petCommands = null)
+    {
+        var endpoint = WithQuery(
+            "/known-spells-abilities",
+            ("spells", spells),
+            ("abilities", abilities),
+            ("weaponSkills", weaponSkills),
+            ("traits", traits),
+            ("petCommands", petCommands));
+
+        return ReadEndpoint(endpoint, "known spells and abilities");
+    }
+
+    [McpServerTool]
+    [Description("Returns the player's currently equipped items by equipment slot. Returns JSON.")]
+    public static string equipment_state() =>
+        ReadEndpoint("/equipment-state", "equipment state");
+
+    [McpServerTool]
+    [Description("Returns visible rendered entities near the player, bounded by distance and count. Returns JSON.")]
+    public static string visible_entities(
+        [Description("Maximum rendered-entity distance to return. Defaults to 50 and is capped by the addon at 100.")] int? maxDistance = null,
+        [Description("Maximum entities to return. Defaults to 50 and is capped by the addon at 100.")] int? limit = null,
+        [Description("When true, include the local player in the visible-entity list. Defaults to false.")] bool includeSelf = false)
+    {
+        var endpoint = WithQuery(
+            "/visible-entities",
+            ("maxDistance", maxDistance?.ToString()),
+            ("limit", limit?.ToString()),
+            ("includeSelf", includeSelf ? "true" : null));
+
+        return ReadEndpoint(endpoint, "visible entities");
+    }
+
+    [McpServerTool]
+    [Description("Returns the tail of the current character's local Ashita chat log file. Returns JSON.")]
+    public static string chat_log_tail(
+        [Description("Number of recent chat log lines to return. Defaults to 40 and is capped by the addon at 200.")] int lines = 40)
+    {
+        var endpoint = WithQuery("/chat-log-tail", ("lines", lines.ToString()));
+        return ReadEndpoint(endpoint, "chat log tail");
+    }
+
+    private static string ReadEndpoint(string endpoint, string label)
+    {
+        var read = AshitaBridgeClient.ReadRawEndpoint(endpoint, label);
+        if (read.Ok && read.Json is not null)
+        {
+            return read.Json;
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            ok = false,
+            read.BaseUrl,
+            read.Error,
+        }, JsonOptions);
+    }
+
+    private static string WithQuery(string path, params (string Key, string? Value)[] values)
+    {
+        var parts = values
+            .Where(value => !string.IsNullOrWhiteSpace(value.Value))
+            .Select(value => $"{Uri.EscapeDataString(value.Key)}={Uri.EscapeDataString(value.Value!)}")
+            .ToArray();
+
+        if (parts.Length == 0)
+        {
+            return path;
+        }
+
+        return $"{path}?{string.Join("&", parts)}";
+    }
+}
