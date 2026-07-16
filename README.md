@@ -26,6 +26,7 @@ http://127.0.0.1:19771/target-state
 http://127.0.0.1:19771/party-state
 http://127.0.0.1:19771/buffs-and-recasts
 http://127.0.0.1:19771/known-spells-abilities
+http://127.0.0.1:19771/resource-lookup
 http://127.0.0.1:19771/equipment-state
 http://127.0.0.1:19771/visible-entities
 http://127.0.0.1:19771/chat-log-tail
@@ -96,6 +97,9 @@ Invoke-RestMethod http://127.0.0.1:19771/target-state
 Invoke-RestMethod http://127.0.0.1:19771/party-state
 Invoke-RestMethod http://127.0.0.1:19771/buffs-and-recasts
 Invoke-RestMethod 'http://127.0.0.1:19771/known-spells-abilities?spells=Sneak,Invisible,Warp'
+Invoke-RestMethod 'http://127.0.0.1:19771/resource-lookup?type=item&id=4096'
+Invoke-RestMethod 'http://127.0.0.1:19771/resource-lookup?type=spell&name=Utsusemi%3A%20Ichi'
+Invoke-RestMethod 'http://127.0.0.1:19771/resource-lookup?type=status&name=haste&limit=10'
 Invoke-RestMethod http://127.0.0.1:19771/equipment-state
 Invoke-RestMethod 'http://127.0.0.1:19771/visible-entities?maxDistance=50&limit=25'
 Invoke-RestMethod 'http://127.0.0.1:19771/chat-log-tail?lines=25'
@@ -127,6 +131,7 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
 - `party_state` - returns party/alliance HP/MP/TP, jobs, zones, and target indexes.
 - `buffs_and_recasts` - returns active player buffs plus ability and spell recasts.
 - `known_spells_abilities` - checks explicit spell, ability, weapon skill, trait, and pet command knowledge.
+- `resource_lookup` - resolves local Ashita resource-table ids or names for items, spells, abilities, statuses/buffs, zones, and key items.
 - `equipment_state` - returns equipped items by slot.
 - `visible_entities` - returns nearby rendered entities with bounded distance and result count.
 - `chat_log_tail` - returns recent local Ashita chat log lines for the current character.
@@ -139,6 +144,8 @@ Mission guidance is intentionally confidence-gated. AshitaCore exposes useful pl
 The initial built-in guide seed is Windurst Mission 2-1, `Lost for Words`, sourced from BG Wiki. Add more guides as plain data/code reviewable records; do not add any action-taking behavior.
 
 `chat_log_tail` reads the local Ashita chat log file for the current character and date. It is useful for context, but it can include private tells, linkshell messages, party chat, and other local chat history. Treat it as sensitive local data and only expose this MCP server to trusted local clients.
+
+`resource_lookup` reads only Ashita's local resource manager and string tables. It is useful for decoding raw ids from other endpoints, such as inventory item ids, buff/status ids, spell ids, ability ids, key item ids, and zone ids. Name lookups return bounded local matches and do not query wiki data, server state, market prices, mission variables, or any gameplay action surface. Fragment lookups default to bounded scans; exact id lookups are not scan-limited.
 
 ## Example MCP Client Config
 

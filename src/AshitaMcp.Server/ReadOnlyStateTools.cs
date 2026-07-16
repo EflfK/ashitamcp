@@ -57,6 +57,36 @@ public static class ReadOnlyStateTools
     }
 
     [McpServerTool]
+    [Description("Looks up local Ashita resource-table entries by id or name. Supports item, spell, ability, status/buff, zone, and key_item. Returns JSON.")]
+    public static string resource_lookup(
+        [Description("Resource type to read: item, spell, ability, status or buff, zone, or key_item.")] string type,
+        [Description("Optional numeric resource id. Use this when decoding raw ids from other AshitaMCP reads.")] int? id = null,
+        [Description("Optional exact name or case-insensitive name fragment. Use this when finding ids for config/debugging.")] string? name = null,
+        [Description("Maximum name-fragment matches to return. Defaults to 10 and is capped by the addon at 50.")] int limit = 10,
+        [Description("Optional maximum id to scan for name-fragment lookup. Exact id lookup is not affected. Item scans default to 8192 and are capped at 65535.")] int? scanMax = null)
+    {
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return JsonSerializer.Serialize(new { ok = false, error = "Resource type is required." }, JsonOptions);
+        }
+
+        if (id is null && string.IsNullOrWhiteSpace(name))
+        {
+            return JsonSerializer.Serialize(new { ok = false, error = "Provide either id or name." }, JsonOptions);
+        }
+
+        var endpoint = WithQuery(
+            "/resource-lookup",
+            ("type", type),
+            ("id", id?.ToString()),
+            ("name", name),
+            ("limit", limit.ToString()),
+            ("scanMax", scanMax?.ToString()));
+
+        return ReadEndpoint(endpoint, "resource lookup");
+    }
+
+    [McpServerTool]
     [Description("Returns the player's currently equipped items by equipment slot. Returns JSON.")]
     public static string equipment_state() =>
         ReadEndpoint("/equipment-state", "equipment state");
