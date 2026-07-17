@@ -558,6 +558,11 @@ local function append_resource_match(matches, seen, resources, resource_type, ob
     table.insert(matches, json);
 end
 
+local function get_character_name()
+    local party = AshitaCore:GetMemoryManager():GetParty();
+    return clean_string(safe_read(function () return party:GetMemberName(0); end, ''));
+end
+
 local function resource_lookup_query_json(id, name, limit, scan_max, scanned)
     local fields = { };
     append_json_field(fields, 'id', id);
@@ -775,11 +780,6 @@ local function start_server()
     bridge.server = server;
     log_info(('Listening on http://%s:%d.'):fmt(bridge.host, bridge.port));
     return true;
-end
-
-local function get_character_name()
-    local party = AshitaCore:GetMemoryManager():GetParty();
-    return clean_string(safe_read(function () return party:GetMemberName(0); end, ''));
 end
 
 local function get_item_name(resources, item_id)
