@@ -1,6 +1,6 @@
 addon.name      = 'ashitamcp';
 addon.author    = 'EflfK';
-addon.version   = '0.5.0';
+addon.version   = '0.6.0';
 addon.desc      = 'Exposes read-only local AshitaCore state endpoints for a local MCP server.';
 addon.link      = 'https://github.com/EflfK/ashitamcp';
 
@@ -25,6 +25,14 @@ local bridge = T{
     last_key_item_request = nil,
     endpoint_requests = T{ },
     last_endpoint_request = T{ },
+    passive_currency = T{
+        sparks = nil,
+        sparks_observed_at = nil,
+        unity_accolades = nil,
+        unity_accolades_observed_at = nil,
+        entries = T{ },
+        last_observed_at = nil,
+    },
 };
 
 local containers = {
@@ -138,6 +146,21 @@ local equipment_slots = {
     { id = 13, name = 'Ring1' },
     { id = 14, name = 'Ring2' },
     { id = 15, name = 'Back' },
+};
+
+local currency_item_name_fragments = {
+    'seal',
+    'voucher',
+    'beastcoin',
+    'byne',
+    'jadeshell',
+    'bronzepiece',
+    'silverpiece',
+    'alexandrite',
+    'h-p bayld',
+    'pluton',
+    'beitetsu',
+    'riftborn boulder',
 };
 
 local function log_info(message)
@@ -810,6 +833,167 @@ local function get_key_item_name(resources, key_item_id, fallback)
     end
 
     return name;
+end
+
+local function read_player_method(player, method_name, ...)
+    local method = player ~= nil and safe_read(function () return player[method_name]; end, nil) or nil;
+    if (method == nil) then
+        return nil;
+    end
+
+    local args = { ... };
+    return safe_read(function () return method(player, unpack(args)); end, nil);
+end
+
+local function currency_balance_json(key, name, value, source, observed_at)
+    local fields = { };
+    append_json_field(fields, 'key', key);
+    append_json_field(fields, 'name', name);
+    append_json_field(fields, 'value', value);
+    append_json_field(fields, 'source', source);
+    append_json_field(fields, 'observedAt', observed_at);
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function append_currency_balance(balances, key, name, value, source, observed_at)
+    if (value == nil) then
+        return;
+    end
+
+    table.insert(balances, currency_balance_json(key, name, value, source, observed_at));
+end
+
+local function currency_item_matches(name)
+    local lower = clean_string(name):lower();
+    if (#lower == 0) then
+        return false;
+    end
+
+    for _, fragment in ipairs(currency_item_name_fragments) do
+        if (lower:find(fragment, 1, true) ~= nil) then
+            return true;
+        end
+    end
+
+    return false;
+end
+
+local function currency_item_json(item)
+    local fields = { };
+    append_json_field(fields, 'id', item.id);
+    append_json_field(fields, 'name', item.name);
+    append_json_field(fields, 'total', item.total);
+    append_json_field(fields, 'stacks', item.stacks);
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function currency_items_json(inventory, resources)
+    local totals = { };
+    local order = { };
+
+    if (inventory == nil) then
+        return json_array({});
+    end
+
+    for _, container in ipairs(containers) do
+        local max = safe_read(function () return inventory:GetContainerCountMax(container.id); end, 0);
+        for slot = 0, max do
+            local item_entry = safe_read(function () return inventory:GetContainerItem(container.id, slot); end, nil);
+            local item_id = item_entry ~= nil and safe_read(function () return item_entry.Id; end, 0) or 0;
+            local count = item_entry ~= nil and safe_read(function () return item_entry.Count; end, 0) or 0;
+            if (item_id ~= 0 and count > 0) then
+                local name = get_item_name(resources, item_id);
+                if (currency_item_matches(name)) then
+                    local key = tostring(item_id);
+                    if (totals[key] == nil) then
+                        totals[key] = { id = item_id, name = name, total = 0, stacks = 0 };
+                        table.insert(order, key);
+                    end
+
+                    totals[key].total = totals[key].total + count;
+                    totals[key].stacks = totals[key].stacks + 1;
+                end
+            end
+        end
+    end
+
+    local items = { };
+    for _, key in ipairs(order) do
+        table.insert(items, currency_item_json(totals[key]));
+    end
+
+    return json_array(items);
+end
+
+local function passive_currency_entry_json(entry)
+    local fields = { };
+    append_json_field(fields, 'section', entry.section);
+    append_json_field(fields, 'name', entry.name);
+    append_json_field(fields, 'total', entry.total);
+    append_json_field(fields, 'breakdown', entry.breakdown);
+    append_json_field(fields, 'iconId', entry.icon_id);
+    append_json_field(fields, 'observedAt', entry.observed_at);
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function passive_currencies_json()
+    local entries = { };
+    for _, entry in pairs(bridge.passive_currency.entries) do
+        table.insert(entries, passive_currency_entry_json(entry));
+    end
+
+    return json_array(entries);
+end
+
+local function currency_warnings_json(has_passive_entries)
+    local warnings = {
+        'AshitaMCP does not send the CatsEyeXI Trove currency request packet; full server-provided currency entries are only shown after the client has passively observed them.',
+        'Physical currency-like items are inferred from inventory names and may not include every possible currency item.',
+    };
+
+    if (not has_passive_entries) then
+        table.insert(warnings, 'No full CatsEyeXI currency ledger entries have been passively observed since the addon was loaded.');
+    end
+
+    return json_string_array(warnings);
+end
+
+local function currency_state_json()
+    track_endpoint('currencyState');
+    bridge.state_requests = bridge.state_requests + 1;
+    bridge.last_state_request = os.date('%Y-%m-%d %H:%M:%S');
+
+    local memory = AshitaCore:GetMemoryManager();
+    local player = safe_read(function () return memory:GetPlayer(); end, nil);
+    local inventory = safe_read(function () return memory:GetInventory(); end, nil);
+    local resources = AshitaCore:GetResourceManager();
+    local gil_item = inventory ~= nil and safe_read(function () return inventory:GetContainerItem(0, 0); end, nil) or nil;
+    local gil = gil_item ~= nil and safe_read(function () return gil_item.Count; end, nil) or nil;
+    local balances = { };
+
+    append_currency_balance(balances, 'gil', 'Gil', gil, 'inventory:GetContainerItem(0, 0)', nil);
+    append_currency_balance(balances, 'unity_accolades', 'Unity Accolades', read_player_method(player, 'GetUnityPoints'), 'player:GetUnityPoints()', nil);
+    append_currency_balance(balances, 'sparks_of_eminence', 'Sparks of Eminence', bridge.passive_currency.sparks, 'passive packet 0x110/0x113', bridge.passive_currency.sparks_observed_at);
+    append_currency_balance(balances, 'unity_accolades_observed', 'Unity Accolades (observed)', bridge.passive_currency.unity_accolades, 'passive packet 0x113', bridge.passive_currency.unity_accolades_observed_at);
+
+    local passive_entries_count = 0;
+    for _, _ in pairs(bridge.passive_currency.entries) do
+        passive_entries_count = passive_entries_count + 1;
+    end
+
+    local fields = { };
+    append_json_field(fields, 'ok', true);
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_raw_field(fields, 'balances', json_array(balances));
+    append_json_raw_field(fields, 'currencyItems', currency_items_json(inventory, resources));
+    append_json_field(fields, 'passiveCurrencyEntriesObserved', passive_entries_count);
+    append_json_field(fields, 'passiveCurrencyLastObservedAt', bridge.passive_currency.last_observed_at);
+    append_json_raw_field(fields, 'passiveCurrencies', passive_currencies_json());
+    append_json_raw_field(fields, 'warnings', currency_warnings_json(passive_entries_count > 0));
+
+    return ('{%s}'):fmt(table.concat(fields, ','));
 end
 
 local function resolve_key_item_id(resources, value)
@@ -1789,6 +1973,11 @@ local function handle_http_request(client, line)
         return true;
     end
 
+    if (path == '/currency-state') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', currency_state_json());
+        return true;
+    end
+
     if (path == '/key-items') then
         send_http_response(client, 200, 'application/json; charset=utf-8', key_items_json_body(split_names(params.names)));
         return true;
@@ -1928,6 +2117,103 @@ local function print_help()
     print(chat.header(addon.name):append(chat.message('/amcp status - Show endpoint status.')));
     print(chat.header(addon.name):append(chat.message('/amcp restart - Restart the local listener.')));
 end
+
+local function packet_read_u16(data, offset)
+    local lo = safe_read(function () return struct.unpack('B', data, offset + 1); end, 0);
+    local hi = safe_read(function () return struct.unpack('B', data, offset + 2); end, 0);
+    return lo + bit.lshift(hi, 8);
+end
+
+local function packet_read_u32(data, offset)
+    local b0 = safe_read(function () return struct.unpack('B', data, offset + 1); end, 0);
+    local b1 = safe_read(function () return struct.unpack('B', data, offset + 2); end, 0);
+    local b2 = safe_read(function () return struct.unpack('B', data, offset + 3); end, 0);
+    local b3 = safe_read(function () return struct.unpack('B', data, offset + 4); end, 0);
+    return b0 + bit.lshift(b1, 8) + bit.lshift(b2, 16) + bit.lshift(b3, 24);
+end
+
+local function packet_read_i32(data, offset)
+    local value = packet_read_u32(data, offset);
+    if (value >= 0x80000000) then
+        return value - 0x100000000;
+    end
+
+    return value;
+end
+
+local function packet_read_string(data, offset, max_len)
+    local bytes = { };
+    for i = 1, max_len do
+        local byte = safe_read(function () return struct.unpack('B', data, offset + i); end, 0);
+        if (byte == 0) then
+            break;
+        end
+
+        table.insert(bytes, string.char(byte));
+    end
+
+    return table.concat(bytes);
+end
+
+local function observe_custom_currency_packet(data)
+    local action = safe_read(function () return struct.unpack('B', data, 0x04 + 1); end, nil);
+    if (action ~= 6) then
+        return;
+    end
+
+    local section = clean_string(packet_read_string(data, 0x08, 15));
+    local name = clean_string(packet_read_string(data, 0x18, 23));
+    if (#section == 0 or #name == 0) then
+        return;
+    end
+
+    local observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+    local key = ('%s:%s'):fmt(section, name);
+    bridge.passive_currency.entries[key] = {
+        section = section,
+        name = name,
+        total = packet_read_i32(data, 0x30),
+        breakdown = clean_string(packet_read_string(data, 0x34, 71)),
+        icon_id = packet_read_u16(data, 0x06),
+        observed_at = observed_at,
+    };
+    bridge.passive_currency.last_observed_at = observed_at;
+end
+
+ashita.events.register('packet_in', 'currency_observer_cb', function (e)
+    local data = e.data or e.data_modified;
+    if (data == nil) then
+        return;
+    end
+
+    if (e.id == 0x110) then
+        local sparks = safe_read(function () return struct.unpack('I', data, 0x05); end, nil);
+        if (sparks ~= nil) then
+            bridge.passive_currency.sparks = sparks;
+            bridge.passive_currency.sparks_observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+        end
+        return;
+    end
+
+    if (e.id == 0x113) then
+        local sparks = safe_read(function () return struct.unpack('I', data, 0x75); end, nil);
+        local accolades = safe_read(function () return struct.unpack('I', data, 0xE5); end, nil);
+        local observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+        if (sparks ~= nil) then
+            bridge.passive_currency.sparks = sparks;
+            bridge.passive_currency.sparks_observed_at = observed_at;
+        end
+        if (accolades ~= nil) then
+            bridge.passive_currency.unity_accolades = accolades;
+            bridge.passive_currency.unity_accolades_observed_at = observed_at;
+        end
+        return;
+    end
+
+    if (e.id == 0x1A4) then
+        observe_custom_currency_packet(e.data_modified or data);
+    end
+end);
 
 ashita.events.register('load', 'load_cb', function ()
     start_server();

@@ -19,6 +19,7 @@ http://127.0.0.1:19771/inventory
 http://127.0.0.1:19771/inventory-summary
 http://127.0.0.1:19771/player
 http://127.0.0.1:19771/wallet
+http://127.0.0.1:19771/currency-state
 http://127.0.0.1:19771/key-items
 http://127.0.0.1:19771/game-state
 http://127.0.0.1:19771/position-state
@@ -91,6 +92,7 @@ Invoke-RestMethod http://127.0.0.1:19771/inventory
 Invoke-RestMethod 'http://127.0.0.1:19771/inventory-summary?limit=250&duplicateLimit=100'
 Invoke-RestMethod http://127.0.0.1:19771/player
 Invoke-RestMethod http://127.0.0.1:19771/wallet
+Invoke-RestMethod http://127.0.0.1:19771/currency-state
 Invoke-RestMethod 'http://127.0.0.1:19771/key-items?names=Rhapsody%20in%20White,Chocobo%20license'
 Invoke-RestMethod http://127.0.0.1:19771/game-state
 Invoke-RestMethod http://127.0.0.1:19771/position-state
@@ -127,6 +129,7 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
 - `inventory_get_item` - returns one item by container and slot.
 - `player_state` - returns character, nation/rank, jobs, zone, and position.
 - `wallet_state` - returns the current gil balance.
+- `currency_state` - returns gil, directly readable point balances, currency-like inventory items, and passively observed CatsEyeXI currency entries.
 - `position_state` - returns current zone, local position, heading, movement speed, and self entity state.
 - `key_item_check` - checks explicit key item names or ids.
 - `game_state` - returns player state plus curated mission-relevant key items.
@@ -149,6 +152,8 @@ The initial built-in guide seed is Windurst Mission 2-1, `Lost for Words`, sourc
 `chat_log_tail` reads the local Ashita chat log file for the current character and date. It is useful for context, but it can include private tells, linkshell messages, party chat, and other local chat history. Treat it as sensitive local data and only expose this MCP server to trusted local clients.
 
 `resource_lookup` reads only Ashita's local resource manager and string tables. It is useful for decoding raw ids from other endpoints, such as inventory item ids, buff/status ids, spell ids, ability ids, key item ids, and zone ids. Name lookups return bounded local matches and do not query wiki data, server state, market prices, mission variables, or any gameplay action surface. Fragment lookups default to bounded scans; exact id lookups are not scan-limited.
+
+`currency_state` stays inside the same read-only boundary. It reads gil from the local inventory mirror, reads point balances only when AshitaCore exposes a direct player-memory getter, and aggregates physical currency-like items from inventory. CatsEyeXI's full Trove currency list is only returned after the client has passively received those server-provided entries from normal gameplay or another addon; AshitaMCP does not send the Trove currency request packet.
 
 ## Example MCP Client Config
 

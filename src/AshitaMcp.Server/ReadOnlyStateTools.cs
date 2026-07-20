@@ -23,6 +23,11 @@ public static class ReadOnlyStateTools
         ReadEndpoint("/wallet", "wallet state");
 
     [McpServerTool]
+    [Description("Returns read-only currency state: gil, directly readable point balances, currency-like inventory items, and passively observed CatsEyeXI currency entries. Returns JSON.")]
+    public static string currency_state() =>
+        ReadEndpoint("/currency-state", "currency state");
+
+    [McpServerTool]
     [Description("Returns the player's current zone, local position, heading, movement speed, and self entity state from AshitaCore. Returns JSON.")]
     public static string position_state() =>
         ReadEndpoint("/position-state", "position state");
