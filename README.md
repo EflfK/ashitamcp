@@ -18,6 +18,7 @@ http://127.0.0.1:19771/status
 http://127.0.0.1:19771/inventory
 http://127.0.0.1:19771/inventory-summary
 http://127.0.0.1:19771/player
+http://127.0.0.1:19771/wallet
 http://127.0.0.1:19771/key-items
 http://127.0.0.1:19771/game-state
 http://127.0.0.1:19771/position-state
@@ -89,6 +90,7 @@ Invoke-RestMethod http://127.0.0.1:19771/status
 Invoke-RestMethod http://127.0.0.1:19771/inventory
 Invoke-RestMethod 'http://127.0.0.1:19771/inventory-summary?limit=250&duplicateLimit=100'
 Invoke-RestMethod http://127.0.0.1:19771/player
+Invoke-RestMethod http://127.0.0.1:19771/wallet
 Invoke-RestMethod 'http://127.0.0.1:19771/key-items?names=Rhapsody%20in%20White,Chocobo%20license'
 Invoke-RestMethod http://127.0.0.1:19771/game-state
 Invoke-RestMethod http://127.0.0.1:19771/position-state
@@ -124,6 +126,7 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
 - `inventory_count` - totals matching item stacks/counts.
 - `inventory_get_item` - returns one item by container and slot.
 - `player_state` - returns character, nation/rank, jobs, zone, and position.
+- `wallet_state` - returns the current gil balance.
 - `position_state` - returns current zone, local position, heading, movement speed, and self entity state.
 - `key_item_check` - checks explicit key item names or ids.
 - `game_state` - returns player state plus curated mission-relevant key items.

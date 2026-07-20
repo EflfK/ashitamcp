@@ -922,6 +922,29 @@ local function player_json_body()
     return ('{%s}'):fmt(table.concat(fields, ','));
 end
 
+local function wallet_json_body()
+    track_endpoint('wallet');
+    bridge.state_requests = bridge.state_requests + 1;
+    bridge.last_state_request = os.date('%Y-%m-%d %H:%M:%S');
+
+    local inventory = safe_read(function () return AshitaCore:GetMemoryManager():GetInventory(); end, nil);
+    local gil_item = inventory ~= nil and safe_read(function () return inventory:GetContainerItem(0, 0); end, nil) or nil;
+    local gil = gil_item ~= nil and safe_read(function () return gil_item.Count; end, nil) or nil;
+
+    local fields = { };
+    append_json_field(fields, 'ok', gil ~= nil);
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_field(fields, 'gil', gil);
+
+    if (gil == nil) then
+        append_json_field(fields, 'warning', 'Gil was not available from inventory container 0 slot 0.');
+    end
+
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
 local function key_item_to_json(player, resources, value)
     local id = resolve_key_item_id(resources, value);
     local resolved = id ~= nil and id >= 0;
@@ -1758,6 +1781,11 @@ local function handle_http_request(client, line)
 
     if (path == '/player') then
         send_http_response(client, 200, 'application/json; charset=utf-8', player_json_body());
+        return true;
+    end
+
+    if (path == '/wallet') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', wallet_json_body());
         return true;
     end
 

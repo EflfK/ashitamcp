@@ -18,6 +18,11 @@ public static class ReadOnlyStateTools
         ReadEndpoint("/target-state", "target state");
 
     [McpServerTool]
+    [Description("Returns the local player's current gil balance from AshitaCore. Returns JSON.")]
+    public static string wallet_state() =>
+        ReadEndpoint("/wallet", "wallet state");
+
+    [McpServerTool]
     [Description("Returns the player's current zone, local position, heading, movement speed, and self entity state from AshitaCore. Returns JSON.")]
     public static string position_state() =>
         ReadEndpoint("/position-state", "position state");
