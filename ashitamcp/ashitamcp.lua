@@ -1,6 +1,6 @@
 addon.name      = 'ashitamcp';
 addon.author    = 'EflfK';
-addon.version   = '0.6.1';
+addon.version   = '0.7.0';
 addon.desc      = 'Exposes read-only local AshitaCore state endpoints for a local MCP server.';
 addon.link      = 'https://github.com/EflfK/ashitamcp';
 
@@ -8,6 +8,7 @@ require('common');
 
 local bit = require('bit');
 local chat = require('chat');
+local ffi = require('ffi');
 local socket = nil;
 
 local bridge = T{
@@ -90,6 +91,89 @@ local job_names = {
     [21] = 'GEO',
     [22] = 'RUN',
 };
+
+-- Home Point registration bits as presented by the retail client. The order of
+-- indexes within a zone is the displayed Home Point number for that zone.
+local home_point_groups = {
+    { zone = 230, name = 'Southern San d\'Oria', indexes = { 0, 1, 2, 97 } },
+    { zone = 231, name = 'Northern San d\'Oria', indexes = { 3, 4, 5, 98 } },
+    { zone = 232, name = 'Port San d\'Oria', indexes = { 6, 7, 8 } },
+    { zone = 234, name = 'Bastok Mines', indexes = { 9, 10, 99 } },
+    { zone = 235, name = 'Bastok Markets', indexes = { 11, 12, 13, 100 } },
+    { zone = 236, name = 'Port Bastok', indexes = { 14, 15, 101 } },
+    { zone = 237, name = 'Metalworks', indexes = { 16, 102 } },
+    { zone = 238, name = 'Windurst Waters', indexes = { 17, 18, 103, 118 } },
+    { zone = 239, name = 'Windurst Walls', indexes = { 19, 20, 21 } },
+    { zone = 240, name = 'Port Windurst', indexes = { 22, 23, 24 } },
+    { zone = 241, name = 'Windurst Woods', indexes = { 25, 26, 27, 28, 119 } },
+    { zone = 243, name = 'Ru\'Lude Gardens', indexes = { 29, 30, 31 } },
+    { zone = 244, name = 'Upper Jeuno', indexes = { 32, 33, 34 } },
+    { zone = 245, name = 'Lower Jeuno', indexes = { 35, 36 } },
+    { zone = 246, name = 'Port Jeuno', indexes = { 37, 38 } },
+    { zone = 250, name = 'Kazham', indexes = { 39 } },
+    { zone = 249, name = 'Mhaura', indexes = { 40 } },
+    { zone = 252, name = 'Norg', indexes = { 41, 104 } },
+    { zone = 247, name = 'Rabao', indexes = { 42, 105 } },
+    { zone = 248, name = 'Selbina', indexes = { 43 } },
+    { zone = 256, name = 'Western Adoulin', indexes = { 44, 109 } },
+    { zone = 257, name = 'Eastern Adoulin', indexes = { 45, 110 } },
+    { zone = 261, name = 'Ceizak Battlegrounds', indexes = { 46 } },
+    { zone = 262, name = 'Foret de Hennetiel', indexes = { 47 } },
+    { zone = 265, name = 'Morimar Basalt Fields', indexes = { 48 } },
+    { zone = 263, name = 'Yorcia Weald', indexes = { 49 } },
+    { zone = 266, name = 'Marjami Ravine', indexes = { 50 } },
+    { zone = 267, name = 'Kamihr Drifts', indexes = { 51 } },
+    { zone = 142, name = 'Yughott Grotto', indexes = { 52 } },
+    { zone = 143, name = 'Palborough Mines', indexes = { 53 } },
+    { zone = 145, name = 'Giddeus', indexes = { 54 } },
+    { zone = 204, name = 'Fei\'Yin', indexes = { 55, 94 } },
+    { zone = 208, name = 'Quicksand Caves', indexes = { 56, 96 } },
+    { zone = 160, name = 'Den of Rancor', indexes = { 57, 93 } },
+    { zone = 162, name = 'Castle Zvahl Keep', indexes = { 58 } },
+    { zone = 130, name = 'Ru\'Aun Gardens', indexes = { 59, 60, 61, 62, 63 } },
+    { zone = 26, name = 'Tavnazian Safehold', indexes = { 64, 120, 121 } },
+    { zone = 50, name = 'Aht Urhgan Whitegate', indexes = { 65, 106, 107, 108 } },
+    { zone = 53, name = 'Nashmau', indexes = { 66 } },
+    { zone = 80, name = 'Southern San d\'Oria [S]', indexes = { 68 } },
+    { zone = 87, name = 'Bastok Markets [S]', indexes = { 69 } },
+    { zone = 94, name = 'Windurst Waters [S]', indexes = { 70 } },
+    { zone = 158, name = 'Upper Delkfutt\'s Tower', indexes = { 71 } },
+    { zone = 178, name = 'The Shrine of Ru\'Avitau', indexes = { 72 } },
+    { zone = 29, name = 'Riverne - Site #B01', indexes = { 73 } },
+    { zone = 52, name = 'Bhaflau Thickets', indexes = { 74 } },
+    { zone = 79, name = 'Caedarva Mire', indexes = { 75 } },
+    { zone = 5, name = 'Uleguerand Range', indexes = { 76, 77, 78, 79, 80 } },
+    { zone = 7, name = 'Attohwa Chasm', indexes = { 81 } },
+    { zone = 9, name = 'Pso\'Xja', indexes = { 82 } },
+    { zone = 12, name = 'Newton Movalpolos', indexes = { 83 } },
+    { zone = 30, name = 'Riverne - Site #A01', indexes = { 84 } },
+    { zone = 33, name = 'Al\'Taieu', indexes = { 85, 86, 87 } },
+    { zone = 34, name = 'Grand Palace of Hu\'Xzoi', indexes = { 88 } },
+    { zone = 35, name = 'The Garden of Ru\'Hmet', indexes = { 89 } },
+    { zone = 61, name = 'Mount Zhayolm', indexes = { 90 } },
+    { zone = 113, name = 'Cape Teriggan', indexes = { 91 } },
+    { zone = 153, name = 'The Boyahda Tree', indexes = { 92 } },
+    { zone = 205, name = 'Ifrit\'s Cauldron', indexes = { 95 } },
+    { zone = 137, name = 'Xarcabard [S]', indexes = { 111 } },
+    { zone = 281, name = 'Leafallia', indexes = { 112 } },
+    { zone = 155, name = 'Castle Zvahl Keep [S]', indexes = { 113 } },
+    { zone = 126, name = 'Qufim Island', indexes = { 114 } },
+    { zone = 169, name = 'Toraimarai Canal', indexes = { 115 } },
+    { zone = 276, name = 'Ra\'Kaznar Inner Court', indexes = { 116 } },
+    { zone = 25, name = 'Misareaux Coast', indexes = { 117 } },
+};
+
+local home_points_by_index = { };
+for _, group in ipairs(home_point_groups) do
+    for number, index in ipairs(group.indexes) do
+        home_points_by_index[index] = {
+            index = index,
+            number = number,
+            zone = group.zone,
+            zone_name = group.name,
+        };
+    end
+end
 
 local default_key_item_names = {
     'Rhapsody in White',
@@ -1144,6 +1228,104 @@ local function player_json_body()
     return ('{%s}'):fmt(table.concat(fields, ','));
 end
 
+local function home_point_entry_json(entry)
+    local fields = { };
+    append_json_field(fields, 'index', entry.index);
+    append_json_field(fields, 'byteIndex', math.floor(entry.index / 8));
+    append_json_field(fields, 'bitIndex', entry.index % 8);
+    append_json_field(fields, 'zoneId', entry.zone);
+    append_json_field(fields, 'zoneName', entry.zone_name);
+    append_json_field(fields, 'number', entry.number);
+    append_json_field(fields, 'name', ('%s Home Point #%d'):fmt(entry.zone_name, entry.number));
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function read_home_point_mask_byte(masks, byte_index)
+    local direct = safe_read(function () return tonumber(masks[byte_index + 1]); end, nil);
+    if (direct ~= nil) then
+        return direct;
+    end
+
+    return safe_read(function ()
+        local pointer = ffi.cast('const uint8_t*', masks);
+        return tonumber(pointer[byte_index]);
+    end, nil);
+end
+
+local function home_point_state_json()
+    track_endpoint('homePointState');
+
+    local memory = AshitaCore:GetMemoryManager();
+    local player = safe_read(function () return memory:GetPlayer(); end, nil);
+    local resources = AshitaCore:GetResourceManager();
+    local respawn_zone_id = player ~= nil and safe_read(function () return player:GetHomepoint(); end, nil) or nil;
+    local masks = player ~= nil and safe_read(function () return player:GetHomepointMasks(); end, nil) or nil;
+    local raw_bytes = { };
+    local home_point_bytes = { };
+    local home_point_hex = { };
+    local registered = { };
+    local unmapped = { };
+    local registration_data_available = masks ~= nil;
+
+    if (masks ~= nil) then
+        for byte_index = 0, 63, 1 do
+            local value = read_home_point_mask_byte(masks, byte_index);
+            if (value == nil) then
+                if (byte_index < 16) then
+                    registration_data_available = false;
+                end
+                break;
+            end
+
+            table.insert(raw_bytes, value);
+            if (byte_index < 16) then
+                table.insert(home_point_bytes, value);
+                table.insert(home_point_hex, ('%02X'):fmt(value));
+
+                for bit_index = 0, 7, 1 do
+                    if (bit.band(value, bit.lshift(1, bit_index)) ~= 0) then
+                        local index = byte_index * 8 + bit_index;
+                        local entry = home_points_by_index[index];
+                        if (entry ~= nil) then
+                            table.insert(registered, home_point_entry_json(entry));
+                        else
+                            table.insert(unmapped, index);
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local respawn_fields = { };
+    append_json_field(respawn_fields, 'zoneId', respawn_zone_id);
+    append_json_field(respawn_fields, 'zoneName', respawn_zone_id ~= nil and get_zone_name(resources, respawn_zone_id) or nil);
+    append_json_field(respawn_fields, 'source', 'player:GetHomepoint()');
+
+    local mask_fields = { };
+    append_json_field(mask_fields, 'source', 'player:GetHomepointMasks()');
+    append_json_field(mask_fields, 'sourceByteCount', 64);
+    append_json_field(mask_fields, 'homePointByteCount', 16);
+    append_json_field(mask_fields, 'homePointHex', #home_point_hex > 0 and table.concat(home_point_hex) or nil);
+    append_json_raw_field(mask_fields, 'homePointBytes', json_array(home_point_bytes));
+    append_json_raw_field(mask_fields, 'rawBytes', json_array(raw_bytes));
+
+    local fields = { };
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_raw_field(fields, 'respawn', ('{%s}'):fmt(table.concat(respawn_fields, ',')));
+    append_json_field(fields, 'registrationDataAvailable', registration_data_available);
+    append_json_field(fields, 'registeredCount', #registered);
+    append_json_raw_field(fields, 'registered', json_array(registered));
+    append_json_raw_field(fields, 'unmappedRegisteredIndexes', json_array(unmapped));
+    append_json_raw_field(fields, 'mask', ('{%s}'):fmt(table.concat(mask_fields, ',')));
+    if (not registration_data_available) then
+        append_json_field(fields, 'warning', 'AshitaCore home-point registration masks are not currently available.');
+    end
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
 local function wallet_json_body()
     track_endpoint('wallet');
     bridge.state_requests = bridge.state_requests + 1;
@@ -2012,6 +2194,11 @@ local function handle_http_request(client, line)
 
     if (path == '/player') then
         send_http_response(client, 200, 'application/json; charset=utf-8', player_json_body());
+        return true;
+    end
+
+    if (path == '/home-point-state') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', home_point_state_json());
         return true;
     end
 
