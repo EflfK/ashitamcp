@@ -131,7 +131,10 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
 - `wallet_state` - returns the current gil balance.
 - `currency_state` - returns gil, directly readable point balances, currency-like inventory items, and passively observed CatsEyeXI currency entries.
 - `position_state` - returns current zone, local position, heading, movement speed, and self entity state.
-- `key_item_check` - checks explicit key item names or ids.
+- `key_item_check` - checks explicit key item names or ids. Ownership is read
+  from passively observed server key-item packets when available. If Ashita's
+  key-item cache is unavailable and no packet has been observed yet, `has` is
+  `null` rather than returning an unverified false negative.
 - `game_state` - returns player state plus curated mission-relevant key items.
 - `target_state` - returns current target/subtarget/focus target state.
 - `party_state` - returns party/alliance HP/MP/TP, jobs, zones, and target indexes.

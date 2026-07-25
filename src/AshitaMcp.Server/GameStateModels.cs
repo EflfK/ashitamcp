@@ -43,8 +43,10 @@ public sealed record KeyItemState(
     [property: JsonPropertyName("query")] string Query,
     [property: JsonPropertyName("id")] int? Id,
     [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("has")] bool Has,
-    [property: JsonPropertyName("resolved")] bool Resolved);
+    [property: JsonPropertyName("has")] bool? Has,
+    [property: JsonPropertyName("resolved")] bool Resolved,
+    [property: JsonPropertyName("ownershipSource")] string? OwnershipSource,
+    [property: JsonPropertyName("warning")] string? Warning);
 
 public sealed record GameStateSnapshot(
     [property: JsonPropertyName("schema")] int Schema,

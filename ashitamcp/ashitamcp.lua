@@ -1,6 +1,6 @@
 addon.name      = 'ashitamcp';
 addon.author    = 'EflfK';
-addon.version   = '0.6.0';
+addon.version   = '0.6.1';
 addon.desc      = 'Exposes read-only local AshitaCore state endpoints for a local MCP server.';
 addon.link      = 'https://github.com/EflfK/ashitamcp';
 
@@ -31,6 +31,10 @@ local bridge = T{
         unity_accolades = nil,
         unity_accolades_observed_at = nil,
         entries = T{ },
+        last_observed_at = nil,
+    },
+    passive_key_items = T{
+        tables = T{ },
         last_observed_at = nil,
     },
 };
@@ -1010,6 +1014,40 @@ local function resolve_key_item_id(resources, value)
     return nil;
 end
 
+local function cached_key_item_ownership(id)
+    if (id == nil or id < 0) then
+        return nil;
+    end
+
+    local table_index = math.floor(id / 512);
+    local flags = bridge.passive_key_items.tables[table_index];
+    if (flags == nil) then
+        return nil;
+    end
+
+    local table_item_id = id % 512;
+    local byte_index = math.floor(table_item_id / 8) + 1;
+    local bit_mask = bit.lshift(1, table_item_id % 8);
+    return bit.band(flags[byte_index] or 0, bit_mask) ~= 0;
+end
+
+local function key_item_ownership(player, id)
+    local cached = cached_key_item_ownership(id);
+    if (cached ~= nil) then
+        return cached, 'packet_0x055';
+    end
+
+    -- AshitaCore's helper can return false when its key-item cache is not
+    -- populated. A positive result is still useful, but an uncorroborated
+    -- false must remain unknown instead of becoming a false negative.
+    local ashita_has = safe_read(function () return player:HasKeyItem(id); end, nil);
+    if (ashita_has == true) then
+        return true, 'ashita_core';
+    end
+
+    return nil, 'unavailable';
+end
+
 local function position_json()
     local party = AshitaCore:GetMemoryManager():GetParty();
     local entity = AshitaCore:GetMemoryManager():GetEntity();
@@ -1132,13 +1170,22 @@ end
 local function key_item_to_json(player, resources, value)
     local id = resolve_key_item_id(resources, value);
     local resolved = id ~= nil and id >= 0;
+    local has = nil;
+    local ownership_source = 'unresolved';
+    if (resolved) then
+        has, ownership_source = key_item_ownership(player, id);
+    end
     local fields = { };
 
     append_json_field(fields, 'query', value);
     append_json_field(fields, 'id', resolved and id or nil);
     append_json_field(fields, 'name', resolved and get_key_item_name(resources, id, value) or value);
-    append_json_field(fields, 'has', resolved and safe_read(function () return player:HasKeyItem(id); end, false) or false);
+    append_json_field(fields, 'has', has);
     append_json_field(fields, 'resolved', resolved);
+    append_json_field(fields, 'ownershipSource', ownership_source);
+    if (resolved and has == nil) then
+        append_json_field(fields, 'warning', 'Ownership is unavailable until key-item packet 0x055 is observed; AshitaCore false was not trusted.');
+    end
 
     return ('{%s}'):fmt(table.concat(fields, ','));
 end
@@ -2180,9 +2227,35 @@ local function observe_custom_currency_packet(data)
     bridge.passive_currency.last_observed_at = observed_at;
 end
 
+local function observe_key_item_packet(data)
+    if (data == nil or #data < 0x86) then
+        return;
+    end
+
+    local table_index = packet_read_u16(data, 0x84);
+    if (table_index < 0 or table_index > 127) then
+        return;
+    end
+
+    local flags = { };
+    for byte_index = 0, 63 do
+        flags[byte_index + 1] = safe_read(
+            function () return struct.unpack('B', data, 0x04 + byte_index + 1); end,
+            0);
+    end
+
+    bridge.passive_key_items.tables[table_index] = flags;
+    bridge.passive_key_items.last_observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+end
+
 ashita.events.register('packet_in', 'currency_observer_cb', function (e)
     local data = e.data or e.data_modified;
     if (data == nil) then
+        return;
+    end
+
+    if (e.id == 0x055) then
+        observe_key_item_packet(data);
         return;
     end
 
