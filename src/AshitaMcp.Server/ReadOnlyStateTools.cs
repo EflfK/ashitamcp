@@ -33,6 +33,11 @@ public static class ReadOnlyStateTools
         ReadEndpoint("/home-point-state", "home point state");
 
     [McpServerTool]
+    [Description("Returns registered Survival Guide travel-book destinations decoded from AshitaCore's read-only travel registration masks. Returns JSON.")]
+    public static string survival_guide_state() =>
+        ReadEndpoint("/survival-guide-state", "survival guide state");
+
+    [McpServerTool]
     [Description("Returns the player's current zone, local position, heading, movement speed, and self entity state from AshitaCore. Returns JSON.")]
     public static string position_state() =>
         ReadEndpoint("/position-state", "position state");

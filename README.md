@@ -19,6 +19,7 @@ http://127.0.0.1:19771/inventory
 http://127.0.0.1:19771/inventory-summary
 http://127.0.0.1:19771/player
 http://127.0.0.1:19771/home-point-state
+http://127.0.0.1:19771/survival-guide-state
 http://127.0.0.1:19771/wallet
 http://127.0.0.1:19771/currency-state
 http://127.0.0.1:19771/key-items
@@ -93,6 +94,7 @@ Invoke-RestMethod http://127.0.0.1:19771/inventory
 Invoke-RestMethod 'http://127.0.0.1:19771/inventory-summary?limit=250&duplicateLimit=100'
 Invoke-RestMethod http://127.0.0.1:19771/player
 Invoke-RestMethod http://127.0.0.1:19771/home-point-state
+Invoke-RestMethod http://127.0.0.1:19771/survival-guide-state
 Invoke-RestMethod http://127.0.0.1:19771/wallet
 Invoke-RestMethod http://127.0.0.1:19771/currency-state
 Invoke-RestMethod 'http://127.0.0.1:19771/key-items?names=Rhapsody%20in%20White,Chocobo%20license'
@@ -134,6 +136,9 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
   AshitaCore plus named registered Home Point warp destinations decoded from
   AshitaCore's read-only registration masks. The response also includes the raw
   mask bytes and any set registration bits that do not have a known name.
+- `survival_guide_state` - returns named registered Survival Guide travel-book
+  destinations decoded from bytes 16-31 of AshitaCore's read-only travel
+  registration masks, plus the raw Survival Guide mask and any unmapped set bits.
 - `wallet_state` - returns the current gil balance.
 - `currency_state` - returns gil, directly readable point balances, currency-like inventory items, and passively observed CatsEyeXI currency entries.
 - `position_state` - returns current zone, local position, heading, movement speed, and self entity state.

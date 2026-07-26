@@ -175,6 +175,114 @@ for _, group in ipairs(home_point_groups) do
     end
 end
 
+-- Survival Guide registration bits occupy bytes 16-31 of AshitaCore's
+-- 64-byte HomepointMasks block. The destination index is the order used by
+-- the Survival Guide menu; unlock_bit is the bit position within that slice.
+local survival_guides = {
+    { index = 0, unlock_bit = 24, zone = 231 },
+    { index = 1, unlock_bit = 25, zone = 234 },
+    { index = 2, unlock_bit = 26, zone = 240 },
+    { index = 3, unlock_bit = 27, zone = 243 },
+    { index = 4, unlock_bit = 83, zone = 26 },
+    { index = 5, unlock_bit = 84, zone = 50 },
+    { index = 6, unlock_bit = 0, zone = 100 },
+    { index = 7, unlock_bit = 34, zone = 141 },
+    { index = 8, unlock_bit = 19, zone = 167 },
+    { index = 9, unlock_bit = 41, zone = 190 },
+    { index = 10, unlock_bit = 28, zone = 102 },
+    { index = 11, unlock_bit = 1, zone = 103 },
+    { index = 12, unlock_bit = 30, zone = 108 },
+    { index = 13, unlock_bit = 44, zone = 193 },
+    { index = 14, unlock_bit = 45, zone = 196 },
+    { index = 15, unlock_bit = 55, zone = 2 },
+    { index = 16, unlock_bit = 2, zone = 104 },
+    { index = 17, unlock_bit = 29, zone = 105 },
+    { index = 18, unlock_bit = 36, zone = 149 },
+    { index = 19, unlock_bit = 21, zone = 195 },
+    { index = 20, unlock_bit = 3, zone = 106 },
+    { index = 21, unlock_bit = 96, zone = 172 },
+    { index = 22, unlock_bit = 50, zone = 173 },
+    { index = 23, unlock_bit = 42, zone = 191 },
+    { index = 24, unlock_bit = 4, zone = 109 },
+    { index = 25, unlock_bit = 31, zone = 110 },
+    { index = 26, unlock_bit = 35, zone = 147 },
+    { index = 27, unlock_bit = 22, zone = 197 },
+    { index = 28, unlock_bit = 5, zone = 115 },
+    { index = 29, unlock_bit = 20, zone = 169 },
+    { index = 30, unlock_bit = 43, zone = 192 },
+    { index = 31, unlock_bit = 56, zone = 4 },
+    { index = 32, unlock_bit = 32, zone = 117 },
+    { index = 33, unlock_bit = 6, zone = 118 },
+    { index = 34, unlock_bit = 46, zone = 198 },
+    { index = 35, unlock_bit = 54, zone = 213 },
+    { index = 36, unlock_bit = 10, zone = 119 },
+    { index = 37, unlock_bit = 33, zone = 120 },
+    { index = 38, unlock_bit = 37, zone = 151 },
+    { index = 39, unlock_bit = 23, zone = 200 },
+    { index = 40, unlock_bit = 7, zone = 111 },
+    { index = 41, unlock_bit = 39, zone = 166 },
+    { index = 42, unlock_bit = 8, zone = 112 },
+    { index = 43, unlock_bit = 38, zone = 161 },
+    { index = 44, unlock_bit = 9, zone = 126 },
+    { index = 45, unlock_bit = 92, zone = 127 },
+    { index = 46, unlock_bit = 40, zone = 184 },
+    { index = 47, unlock_bit = 11, zone = 121 },
+    { index = 48, unlock_bit = 47, zone = 122 },
+    { index = 49, unlock_bit = 93, zone = 154 },
+    { index = 50, unlock_bit = 12, zone = 114 },
+    { index = 51, unlock_bit = 48, zone = 125 },
+    { index = 52, unlock_bit = 82, zone = 247 },
+    { index = 53, unlock_bit = 13, zone = 113 },
+    { index = 54, unlock_bit = 94, zone = 128 },
+    { index = 55, unlock_bit = 51, zone = 174 },
+    { index = 56, unlock_bit = 53, zone = 212 },
+    { index = 57, unlock_bit = 14, zone = 123 },
+    { index = 58, unlock_bit = 52, zone = 176 },
+    { index = 59, unlock_bit = 80, zone = 250 },
+    { index = 60, unlock_bit = 81, zone = 252 },
+    { index = 61, unlock_bit = 15, zone = 124 },
+    { index = 62, unlock_bit = 49, zone = 159 },
+    { index = 63, unlock_bit = 95, zone = 205 },
+    { index = 64, unlock_bit = 17, zone = 130 },
+    { index = 65, unlock_bit = 18, zone = 11 },
+    { index = 66, unlock_bit = 16, zone = 24 },
+    { index = 67, unlock_bit = 57, zone = 25 },
+    { index = 68, unlock_bit = 58, zone = 27 },
+    { index = 69, unlock_bit = 59, zone = 28 },
+    { index = 70, unlock_bit = 60, zone = 51 },
+    { index = 71, unlock_bit = 61, zone = 65 },
+    { index = 72, unlock_bit = 62, zone = 68 },
+    { index = 73, unlock_bit = 91, zone = 62 },
+    { index = 74, unlock_bit = 85, zone = 53 },
+    { index = 75, unlock_bit = 90, zone = 54 },
+    { index = 76, unlock_bit = 89, zone = 79 },
+    { index = 77, unlock_bit = 86, zone = 80 },
+    { index = 78, unlock_bit = 63, zone = 81 },
+    { index = 79, unlock_bit = 64, zone = 82 },
+    { index = 80, unlock_bit = 66, zone = 84 },
+    { index = 81, unlock_bit = 79, zone = 175 },
+    { index = 83, unlock_bit = 67, zone = 88 },
+    { index = 84, unlock_bit = 68, zone = 89 },
+    { index = 85, unlock_bit = 65, zone = 83 },
+    { index = 86, unlock_bit = 69, zone = 90 },
+    { index = 87, unlock_bit = 70, zone = 91 },
+    { index = 88, unlock_bit = 78, zone = 171 },
+    { index = 89, unlock_bit = 88, zone = 94 },
+    { index = 90, unlock_bit = 71, zone = 95 },
+    { index = 91, unlock_bit = 72, zone = 96 },
+    { index = 92, unlock_bit = 73, zone = 97 },
+    { index = 93, unlock_bit = 74, zone = 98 },
+    { index = 94, unlock_bit = 77, zone = 164 },
+    { index = 95, unlock_bit = 75, zone = 136 },
+    { index = 96, unlock_bit = 76, zone = 138 },
+    { index = 97, unlock_bit = 97, zone = 257 },
+};
+
+local survival_guides_by_unlock_bit = { };
+for _, entry in ipairs(survival_guides) do
+    survival_guides_by_unlock_bit[entry.unlock_bit] = entry;
+end
+
 local default_key_item_names = {
     'Rhapsody in White',
     'Rhapsody in Umber',
@@ -1240,7 +1348,7 @@ local function home_point_entry_json(entry)
     return ('{%s}'):fmt(table.concat(fields, ','));
 end
 
-local function read_home_point_mask_byte(masks, byte_index)
+local function read_travel_mask_byte(masks, byte_index)
     local direct = safe_read(function () return tonumber(masks[byte_index + 1]); end, nil);
     if (direct ~= nil) then
         return direct;
@@ -1269,7 +1377,7 @@ local function home_point_state_json()
 
     if (masks ~= nil) then
         for byte_index = 0, 63, 1 do
-            local value = read_home_point_mask_byte(masks, byte_index);
+            local value = read_travel_mask_byte(masks, byte_index);
             if (value == nil) then
                 if (byte_index < 16) then
                     registration_data_available = false;
@@ -1322,6 +1430,85 @@ local function home_point_state_json()
     append_json_raw_field(fields, 'mask', ('{%s}'):fmt(table.concat(mask_fields, ',')));
     if (not registration_data_available) then
         append_json_field(fields, 'warning', 'AshitaCore home-point registration masks are not currently available.');
+    end
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function survival_guide_entry_json(entry, resources)
+    local zone_name = get_zone_name(resources, entry.zone);
+    local fields = { };
+    append_json_field(fields, 'index', entry.index);
+    append_json_field(fields, 'unlockBit', entry.unlock_bit);
+    append_json_field(fields, 'byteIndex', 16 + math.floor(entry.unlock_bit / 8));
+    append_json_field(fields, 'survivalGuideByteIndex', math.floor(entry.unlock_bit / 8));
+    append_json_field(fields, 'bitIndex', entry.unlock_bit % 8);
+    append_json_field(fields, 'zoneId', entry.zone);
+    append_json_field(fields, 'zoneName', zone_name);
+    append_json_field(fields, 'name', ('%s Survival Guide'):fmt(zone_name));
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function survival_guide_state_json()
+    track_endpoint('survivalGuideState');
+
+    local player = safe_read(function () return AshitaCore:GetMemoryManager():GetPlayer(); end, nil);
+    local resources = AshitaCore:GetResourceManager();
+    local masks = player ~= nil and safe_read(function () return player:GetHomepointMasks(); end, nil) or nil;
+    local mask_bytes = { };
+    local mask_hex = { };
+    local registered = { };
+    local unmapped = { };
+    local registration_data_available = masks ~= nil;
+
+    if (masks ~= nil) then
+        for byte_index = 0, 15, 1 do
+            local value = read_travel_mask_byte(masks, 16 + byte_index);
+            if (value == nil) then
+                registration_data_available = false;
+                break;
+            end
+
+            table.insert(mask_bytes, value);
+            table.insert(mask_hex, ('%02X'):fmt(value));
+        end
+    end
+
+    if (registration_data_available) then
+        for _, entry in ipairs(survival_guides) do
+            local byte_index = math.floor(entry.unlock_bit / 8);
+            local value = mask_bytes[byte_index + 1];
+            if (bit.band(value, bit.lshift(1, entry.unlock_bit % 8)) ~= 0) then
+                table.insert(registered, survival_guide_entry_json(entry, resources));
+            end
+        end
+
+        for unlock_bit = 0, 127, 1 do
+            local byte_index = math.floor(unlock_bit / 8);
+            local value = mask_bytes[byte_index + 1];
+            if (bit.band(value, bit.lshift(1, unlock_bit % 8)) ~= 0 and survival_guides_by_unlock_bit[unlock_bit] == nil) then
+                table.insert(unmapped, unlock_bit);
+            end
+        end
+    end
+
+    local mask_fields = { };
+    append_json_field(mask_fields, 'source', 'player:GetHomepointMasks()');
+    append_json_field(mask_fields, 'sourceByteOffset', 16);
+    append_json_field(mask_fields, 'byteCount', 16);
+    append_json_field(mask_fields, 'hex', #mask_hex > 0 and table.concat(mask_hex) or nil);
+    append_json_raw_field(mask_fields, 'bytes', json_array(mask_bytes));
+
+    local fields = { };
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_field(fields, 'registrationDataAvailable', registration_data_available);
+    append_json_field(fields, 'registeredCount', #registered);
+    append_json_raw_field(fields, 'registered', json_array(registered));
+    append_json_raw_field(fields, 'unmappedRegisteredBits', json_array(unmapped));
+    append_json_raw_field(fields, 'mask', ('{%s}'):fmt(table.concat(mask_fields, ',')));
+    if (not registration_data_available) then
+        append_json_field(fields, 'warning', 'AshitaCore Survival Guide registration masks are not currently available.');
     end
     return ('{%s}'):fmt(table.concat(fields, ','));
 end
@@ -2199,6 +2386,11 @@ local function handle_http_request(client, line)
 
     if (path == '/home-point-state') then
         send_http_response(client, 200, 'application/json; charset=utf-8', home_point_state_json());
+        return true;
+    end
+
+    if (path == '/survival-guide-state') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', survival_guide_state_json());
         return true;
     end
 
