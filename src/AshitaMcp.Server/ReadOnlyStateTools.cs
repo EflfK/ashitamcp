@@ -28,6 +28,32 @@ public static class ReadOnlyStateTools
         ReadEndpoint("/currency-state", "currency state");
 
     [McpServerTool]
+    [Description("Returns read-only Records of Eminence state: selected objectives and progress, limited-time objective, completion-page coverage/count, Sparks, Unity Accolades, and recent passively observed RoE events. Names and targets are included when learned from client messages. Returns JSON.")]
+    public static string records_of_eminence_state(
+        [Description("Maximum recent RoE events to include. Defaults to 20 and is capped by the addon at 50. Use 0 to omit events.")] int eventLimit = 20)
+    {
+        var endpoint = WithQuery("/records-of-eminence-state", ("eventLimit", eventLimit.ToString()));
+        return ReadEndpoint(endpoint, "Records of Eminence state");
+    }
+
+    [McpServerTool]
+    [Description("Queries passively known Records of Eminence objectives by id or status. Returns selected progress, learned name/target metadata, and completion flags when the relevant completion page has been observed. Never starts, cancels, or claims objectives. Returns JSON.")]
+    public static string records_of_eminence_objectives(
+        [Description("Optional comma-separated objective ids. When omitted, returns selected objectives plus objectives learned from client messages; with completedOnly, scans observed completion flags.")] string? ids = null,
+        [Description("When true, return only currently selected objectives.")] bool selectedOnly = false,
+        [Description("When true, return only objectives whose completion flag is set in observed data.")] bool completedOnly = false,
+        [Description("Maximum objectives to return. Defaults to 200 and is capped by the addon at 500.")] int limit = 200)
+    {
+        var endpoint = WithQuery(
+            "/records-of-eminence-objectives",
+            ("ids", ids),
+            ("selectedOnly", selectedOnly ? "true" : null),
+            ("completedOnly", completedOnly ? "true" : null),
+            ("limit", limit.ToString()));
+        return ReadEndpoint(endpoint, "Records of Eminence objectives");
+    }
+
+    [McpServerTool]
     [Description("Returns the configured respawn Home Point plus registered Home Point warp destinations decoded from AshitaCore. Returns JSON.")]
     public static string home_point_state() =>
         ReadEndpoint("/home-point-state", "home point state");

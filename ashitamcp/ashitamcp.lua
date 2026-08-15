@@ -1,6 +1,6 @@
 addon.name      = 'ashitamcp';
 addon.author    = 'EflfK';
-addon.version   = '0.7.0';
+addon.version   = '0.8.0';
 addon.desc      = 'Exposes read-only local AshitaCore state endpoints for a local MCP server.';
 addon.link      = 'https://github.com/EflfK/ashitamcp';
 
@@ -37,6 +37,17 @@ local bridge = T{
     passive_key_items = T{
         tables = T{ },
         last_observed_at = nil,
+    },
+    passive_roe = T{
+        selected = T{ },
+        selected_observed_at = nil,
+        limited_time = nil,
+        completion_pages = T{ },
+        completion_page_observed_at = T{ },
+        completion_last_observed_at = nil,
+        objectives = T{ },
+        events = T{ },
+        pending_messages = T{ },
     },
 };
 
@@ -1189,6 +1200,239 @@ local function currency_state_json()
     append_json_raw_field(fields, 'passiveCurrencies', passive_currencies_json());
     append_json_raw_field(fields, 'warnings', currency_warnings_json(passive_entries_count > 0));
 
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function roe_completion_for_id(id)
+    if (id == nil or id < 0 or id > 4095) then
+        return nil;
+    end
+
+    local page = math.floor(id / 1024);
+    local flags = bridge.passive_roe.completion_pages[page];
+    if (flags == nil) then
+        return nil;
+    end
+
+    local page_id = id % 1024;
+    local byte = flags[math.floor(page_id / 8) + 1] or 0;
+    return bit.band(byte, bit.lshift(1, page_id % 8)) ~= 0;
+end
+
+local function roe_objective_json(id, progress, slot, limited_time)
+    local learned = bridge.passive_roe.objectives[id];
+    local completed = roe_completion_for_id(id);
+    local fields = { };
+
+    append_json_field(fields, 'id', id);
+    append_json_field(fields, 'name', learned ~= nil and learned.name or nil);
+    append_json_field(fields, 'nameSource', learned ~= nil and learned.name ~= nil and 'passively observed client message' or nil);
+    append_json_field(fields, 'selected', progress ~= nil);
+    append_json_field(fields, 'slot', slot);
+    append_json_field(fields, 'limitedTime', limited_time == true);
+    append_json_field(fields, 'progress', progress);
+    append_json_field(fields, 'target', learned ~= nil and learned.target or nil);
+    append_json_field(fields, 'completed', completed);
+    append_json_field(fields, 'completionKnown', completed ~= nil);
+    append_json_field(fields, 'lastEventType', learned ~= nil and learned.last_event_type or nil);
+    append_json_field(fields, 'lastEventMessageId', learned ~= nil and learned.last_message_id or nil);
+    append_json_field(fields, 'lastObservedAt', learned ~= nil and learned.observed_at or nil);
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function roe_selected_json()
+    local values = { };
+    for slot, entry in ipairs(bridge.passive_roe.selected) do
+        table.insert(values, roe_objective_json(entry.id, entry.progress, slot, false));
+    end
+    return json_array(values);
+end
+
+local function roe_limited_time_json()
+    local entry = bridge.passive_roe.limited_time;
+    if (entry == nil) then
+        return 'null';
+    end
+    return roe_objective_json(entry.id, entry.progress, 31, true);
+end
+
+local function roe_completion_pages_json()
+    local values = { };
+    for page = 0, 3 do
+        local fields = { };
+        append_json_field(fields, 'page', page);
+        append_json_field(fields, 'idStart', page * 1024);
+        append_json_field(fields, 'idEnd', (page * 1024) + 1023);
+        append_json_field(fields, 'observed', bridge.passive_roe.completion_pages[page] ~= nil);
+        append_json_field(fields, 'observedAt', bridge.passive_roe.completion_page_observed_at[page]);
+        table.insert(values, ('{%s}'):fmt(table.concat(fields, ',')));
+    end
+    return json_array(values);
+end
+
+local function roe_completion_flag_count()
+    local count = 0;
+    for page = 0, 3 do
+        local flags = bridge.passive_roe.completion_pages[page];
+        if (flags ~= nil) then
+            for _, byte in ipairs(flags) do
+                local value = byte;
+                while value ~= 0 do
+                    count = count + 1;
+                    value = bit.band(value, value - 1);
+                end
+            end
+        end
+    end
+    return count;
+end
+
+local function roe_completion_pages_observed()
+    local count = 0;
+    for page = 0, 3 do
+        if (bridge.passive_roe.completion_pages[page] ~= nil) then
+            count = count + 1;
+        end
+    end
+    return count;
+end
+
+local function roe_event_json(event)
+    local fields = { };
+    append_json_field(fields, 'objectiveId', event.objective_id);
+    append_json_field(fields, 'name', event.name);
+    append_json_field(fields, 'eventType', event.event_type);
+    append_json_field(fields, 'messageId', event.message_id);
+    append_json_field(fields, 'progress', event.progress);
+    append_json_field(fields, 'target', event.target);
+    append_json_field(fields, 'observedAt', event.observed_at);
+    append_json_field(fields, 'text', event.text);
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function roe_events_json(limit)
+    local values = { };
+    local first = math.max(1, #bridge.passive_roe.events - limit + 1);
+    for index = #bridge.passive_roe.events, first, -1 do
+        table.insert(values, roe_event_json(bridge.passive_roe.events[index]));
+    end
+    return json_array(values);
+end
+
+local function roe_warnings_json()
+    local warnings = {
+        'RoE state is passive: AshitaMCP never starts, cancels, claims, or requests objectives.',
+        'The client does not expose a reliable all-available-objectives list here; unselected objectives are not reported as available.',
+        'Objective names and targets appear only after matching client messages have been passively observed; objective ids remain authoritative when names are unresolved.',
+    };
+    if (bridge.passive_roe.selected_observed_at == nil) then
+        table.insert(warnings, 'Selected-objective data has not been observed since this addon was loaded; zoning normally refreshes packet 0x111.');
+    end
+    if (roe_completion_pages_observed() < 4) then
+        table.insert(warnings, 'Completion data is partial until all four packet 0x112 pages have been observed, normally after zoning.');
+    end
+    return json_string_array(warnings);
+end
+
+local function roe_state_json(params)
+    track_endpoint('recordsOfEminenceState');
+    local event_limit = bounded_number(params.eventlimit, 20, 0, 50);
+    local fields = { };
+    append_json_field(fields, 'ok', true);
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_field(fields, 'source', 'passive incoming packets 0x111/0x112 plus client RoE messages');
+    append_json_field(fields, 'selectedDataAvailable', bridge.passive_roe.selected_observed_at ~= nil);
+    append_json_field(fields, 'selectedObservedAt', bridge.passive_roe.selected_observed_at);
+    append_json_field(fields, 'selectedCount', #bridge.passive_roe.selected);
+    append_json_field(fields, 'selectedCapacity', 30);
+    append_json_raw_field(fields, 'selected', roe_selected_json());
+    append_json_raw_field(fields, 'limitedTime', roe_limited_time_json());
+    append_json_field(fields, 'completionDataComplete', roe_completion_pages_observed() == 4);
+    append_json_field(fields, 'completionPagesObserved', roe_completion_pages_observed());
+    append_json_field(fields, 'completionFlagCount', roe_completion_flag_count());
+    append_json_field(fields, 'completionLastObservedAt', bridge.passive_roe.completion_last_observed_at);
+    append_json_raw_field(fields, 'completionPages', roe_completion_pages_json());
+    append_json_field(fields, 'sparks', bridge.passive_currency.sparks);
+    append_json_field(fields, 'sparksObservedAt', bridge.passive_currency.sparks_observed_at);
+    append_json_field(fields, 'unityAccolades', bridge.passive_currency.unity_accolades);
+    append_json_field(fields, 'unityAccoladesObservedAt', bridge.passive_currency.unity_accolades_observed_at);
+    append_json_raw_field(fields, 'recentEvents', roe_events_json(event_limit));
+    append_json_raw_field(fields, 'warnings', roe_warnings_json());
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function roe_objectives_json(params)
+    track_endpoint('recordsOfEminenceObjectives');
+    local requested = split_names(params.ids or params.id);
+    local selected_only = query_bool(params.selectedonly, false);
+    local completed_only = query_bool(params.completedonly, false);
+    local limit = bounded_number(params.limit, 200, 1, 500);
+    local ids = { };
+    local seen = { };
+    local selected_by_id = { };
+
+    for slot, entry in ipairs(bridge.passive_roe.selected) do
+        selected_by_id[entry.id] = { progress = entry.progress, slot = slot };
+    end
+    if (bridge.passive_roe.limited_time ~= nil) then
+        selected_by_id[bridge.passive_roe.limited_time.id] = { progress = bridge.passive_roe.limited_time.progress, slot = 31, limited_time = true };
+    end
+
+    local function add_id(value)
+        local id = tonumber(value);
+        if (id ~= nil) then
+            id = math.floor(id);
+            if (id >= 0 and id <= 4095 and not seen[id]) then
+                seen[id] = true;
+                table.insert(ids, id);
+            end
+        end
+    end
+
+    if (#requested > 0) then
+        for _, value in ipairs(requested) do add_id(value); end
+    elseif (completed_only) then
+        for id = 0, 4095 do
+            if (roe_completion_for_id(id) == true) then add_id(id); end
+        end
+    else
+        for id, _ in pairs(selected_by_id) do add_id(id); end
+        if (not selected_only) then
+            for id, _ in pairs(bridge.passive_roe.objectives) do add_id(id); end
+        end
+    end
+
+    table.sort(ids);
+    local values = { };
+    local truncated = false;
+    for _, id in ipairs(ids) do
+        local selected = selected_by_id[id];
+        local completed = roe_completion_for_id(id);
+        if ((not selected_only or selected ~= nil) and (not completed_only or completed == true)) then
+            if (#values >= limit) then
+                truncated = true;
+                break;
+            end
+            table.insert(values, roe_objective_json(
+                id,
+                selected ~= nil and selected.progress or nil,
+                selected ~= nil and selected.slot or nil,
+                selected ~= nil and selected.limited_time == true));
+        end
+    end
+
+    local fields = { };
+    append_json_field(fields, 'ok', true);
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_field(fields, 'count', #values);
+    append_json_field(fields, 'truncated', truncated);
+    append_json_field(fields, 'completionDataComplete', roe_completion_pages_observed() == 4);
+    append_json_raw_field(fields, 'objectives', json_array(values));
+    append_json_raw_field(fields, 'warnings', roe_warnings_json());
     return ('{%s}'):fmt(table.concat(fields, ','));
 end
 
@@ -2404,6 +2648,16 @@ local function handle_http_request(client, line)
         return true;
     end
 
+    if (path == '/records-of-eminence-state' or path == '/roe-state') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', roe_state_json(params));
+        return true;
+    end
+
+    if (path == '/records-of-eminence-objectives' or path == '/roe-objectives') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', roe_objectives_json(params));
+        return true;
+    end
+
     if (path == '/key-items') then
         send_http_response(client, 200, 'application/json; charset=utf-8', key_items_json_body(split_names(params.names)));
         return true;
@@ -2627,6 +2881,174 @@ local function observe_key_item_packet(data)
     bridge.passive_key_items.last_observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
 end
 
+local function observe_roe_active_packet(data)
+    if (data == nil or #data < 0x104) then
+        return;
+    end
+
+    local selected = T{ };
+    for slot = 0, 29 do
+        local packed = packet_read_u32(data, 0x04 + (slot * 4));
+        local id = bit.band(packed, 0x0FFF);
+        local progress = bit.rshift(packed, 12);
+        if (id > 0) then
+            selected:append(T{ id = id, progress = progress });
+        end
+    end
+
+    local limited_packed = packet_read_u32(data, 0x100);
+    local limited_id = bit.band(limited_packed, 0x0FFF);
+    bridge.passive_roe.selected = selected;
+    bridge.passive_roe.limited_time = limited_id > 0 and T{
+        id = limited_id,
+        progress = bit.rshift(limited_packed, 12),
+    } or nil;
+    bridge.passive_roe.selected_observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+end
+
+local function observe_roe_completion_packet(data)
+    if (data == nil or #data < 0x88) then
+        return;
+    end
+
+    local page = packet_read_u32(data, 0x84);
+    if (page < 0 or page > 3) then
+        return;
+    end
+
+    local flags = T{ };
+    for byte_index = 0, 127 do
+        flags:append(safe_read(function () return struct.unpack('B', data, 0x04 + byte_index + 1); end, 0));
+    end
+
+    local observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+    bridge.passive_roe.completion_pages[page] = flags;
+    bridge.passive_roe.completion_page_observed_at[page] = observed_at;
+    bridge.passive_roe.completion_last_observed_at = observed_at;
+end
+
+local roe_message_types = {
+    [690] = 'completed',
+    [697] = 'progress',
+    [704] = 'undertaken',
+    [705] = 'limited_time_undertaken',
+};
+
+local function observe_roe_action_message(data)
+    if (data == nil or #data < 0x1C) then
+        return;
+    end
+
+    local message_id = bit.band(packet_read_u16(data, 0x18), 0x7FFF);
+    if (message_id == 698) then
+        for index = #bridge.passive_roe.pending_messages, 1, -1 do
+            local pending = bridge.passive_roe.pending_messages[index];
+            if (pending.event_type == 'progress' and pending.progress == nil) then
+                pending.progress = packet_read_u32(data, 0x0C);
+                pending.target = packet_read_u32(data, 0x10);
+                break;
+            end
+        end
+        return;
+    end
+
+    local event_type = roe_message_types[message_id];
+    if (event_type == nil) then
+        return;
+    end
+
+    local objective_id = packet_read_u32(data, 0x0C);
+    if (objective_id < 0 or objective_id > 4095) then
+        return;
+    end
+
+    bridge.passive_roe.pending_messages:append(T{
+        objective_id = objective_id,
+        message_id = message_id,
+        event_type = event_type,
+        received_at = os.time(),
+    });
+    while (#bridge.passive_roe.pending_messages > 20) do
+        table.remove(bridge.passive_roe.pending_messages, 1);
+    end
+end
+
+local function extract_roe_name(message)
+    return message:match('following Records of Eminence objective:%s*["“]?([^\r\n"]-)[%."”]?%s*$')
+        or message:match('Records of Eminence:%s*["“]?([^\r\n"]-)[%."”]?%s*$')
+        or message:match('undertaken.-["“]([^"”]+)')
+        or message:match('undertaken%s+the%s+limited.-["“]([^"”]+)');
+end
+
+local function observe_roe_text(message)
+    local now = os.time();
+    while (#bridge.passive_roe.pending_messages > 0
+        and now - bridge.passive_roe.pending_messages[1].received_at > 5) do
+        table.remove(bridge.passive_roe.pending_messages, 1);
+    end
+
+    message = clean_string(message)
+        :gsub(string.char(0x1E) .. '.', '')
+        :gsub(string.char(0x7F) .. '.', '')
+        :gsub('[\r\n]+', ' ')
+        :gsub('%s+', ' ');
+    local is_progress_line = message:find('Progress:', 1, true) ~= nil;
+    local is_name_line = message:find('Records of Eminence', 1, true) ~= nil
+        or message:find('undertaken', 1, true) ~= nil;
+    if (not is_name_line and not is_progress_line) then
+        return;
+    end
+
+    local pending = nil;
+    local pending_index = nil;
+    for index, candidate in ipairs(bridge.passive_roe.pending_messages) do
+        if ((is_name_line and clean_string(candidate.name) == '')
+            or (not is_name_line
+                and is_progress_line
+                and candidate.event_type == 'progress'
+                and clean_string(candidate.name) ~= '')) then
+            pending = candidate;
+            pending_index = index;
+            break;
+        end
+    end
+    if (pending == nil) then return; end
+
+    local name = clean_string(extract_roe_name(message)):gsub('%.%s*$', '');
+    local progress, target = message:match('Progress:%s*(%d+)%s*/%s*(%d+)');
+    progress = tonumber(progress) or pending.progress;
+    target = tonumber(target) or pending.target;
+    if (#name > 0) then pending.name = name; end
+    name = #name > 0 and name or clean_string(pending.name);
+    local observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+    local objective = bridge.passive_roe.objectives[pending.objective_id] or T{ };
+    if (#name > 0) then objective.name = name; end
+    if (target ~= nil) then objective.target = target; end
+    objective.last_event_type = pending.event_type;
+    objective.last_message_id = pending.message_id;
+    objective.observed_at = observed_at;
+    bridge.passive_roe.objectives[pending.objective_id] = objective;
+
+    if (pending.event_type == 'progress' and progress == nil) then
+        return;
+    end
+
+    bridge.passive_roe.events:append(T{
+        objective_id = pending.objective_id,
+        name = #name > 0 and name or objective.name,
+        event_type = pending.event_type,
+        message_id = pending.message_id,
+        progress = progress,
+        target = target,
+        observed_at = observed_at,
+        text = message,
+    });
+    while (#bridge.passive_roe.events > 50) do
+        table.remove(bridge.passive_roe.events, 1);
+    end
+    table.remove(bridge.passive_roe.pending_messages, pending_index);
+end
+
 ashita.events.register('packet_in', 'currency_observer_cb', function (e)
     local data = e.data or e.data_modified;
     if (data == nil) then
@@ -2635,6 +3057,21 @@ ashita.events.register('packet_in', 'currency_observer_cb', function (e)
 
     if (e.id == 0x055) then
         observe_key_item_packet(data);
+        return;
+    end
+
+    if (e.id == 0x029) then
+        observe_roe_action_message(data);
+        return;
+    end
+
+    if (e.id == 0x111) then
+        observe_roe_active_packet(data);
+        return;
+    end
+
+    if (e.id == 0x112) then
+        observe_roe_completion_packet(data);
         return;
     end
 
@@ -2665,6 +3102,10 @@ ashita.events.register('packet_in', 'currency_observer_cb', function (e)
     if (e.id == 0x1A4) then
         observe_custom_currency_packet(e.data_modified or data);
     end
+end);
+
+ashita.events.register('text_in', 'roe_text_observer_cb', function (e)
+    observe_roe_text(e.message or e.message_modified or '');
 end);
 
 ashita.events.register('load', 'load_cb', function ()

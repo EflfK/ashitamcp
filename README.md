@@ -22,6 +22,8 @@ http://127.0.0.1:19771/home-point-state
 http://127.0.0.1:19771/survival-guide-state
 http://127.0.0.1:19771/wallet
 http://127.0.0.1:19771/currency-state
+http://127.0.0.1:19771/records-of-eminence-state
+http://127.0.0.1:19771/records-of-eminence-objectives
 http://127.0.0.1:19771/key-items
 http://127.0.0.1:19771/game-state
 http://127.0.0.1:19771/position-state
@@ -97,6 +99,10 @@ Invoke-RestMethod http://127.0.0.1:19771/home-point-state
 Invoke-RestMethod http://127.0.0.1:19771/survival-guide-state
 Invoke-RestMethod http://127.0.0.1:19771/wallet
 Invoke-RestMethod http://127.0.0.1:19771/currency-state
+Invoke-RestMethod 'http://127.0.0.1:19771/records-of-eminence-state?eventLimit=20'
+Invoke-RestMethod 'http://127.0.0.1:19771/records-of-eminence-objectives?selectedOnly=true'
+Invoke-RestMethod 'http://127.0.0.1:19771/records-of-eminence-objectives?ids=1,2,932'
+Invoke-RestMethod 'http://127.0.0.1:19771/records-of-eminence-objectives?completedOnly=true&limit=500'
 Invoke-RestMethod 'http://127.0.0.1:19771/key-items?names=Rhapsody%20in%20White,Chocobo%20license'
 Invoke-RestMethod http://127.0.0.1:19771/game-state
 Invoke-RestMethod http://127.0.0.1:19771/position-state
@@ -141,6 +147,14 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
   registration masks, plus the raw Survival Guide mask and any unmapped set bits.
 - `wallet_state` - returns the current gil balance.
 - `currency_state` - returns gil, directly readable point balances, currency-like inventory items, and passively observed CatsEyeXI currency entries.
+- `records_of_eminence_state` - returns the selected RoE objectives and raw
+  progress, the limited-time slot, completion-page coverage and flag count,
+  Sparks, Unity Accolades, and recent RoE events. Objective names and targets
+  are included after the normal client messages that contain them have been
+  observed.
+- `records_of_eminence_objectives` - queries specific RoE ids, selected
+  objectives, or observed completed flags. It reports whether completion is
+  known for each id so a missing completion packet is not mistaken for `false`.
 - `position_state` - returns current zone, local position, heading, movement speed, and self entity state.
 - `key_item_check` - checks explicit key item names or ids. Ownership is read
   from passively observed server key-item packets when available. If Ashita's
@@ -168,6 +182,30 @@ The initial built-in guide seed is Windurst Mission 2-1, `Lost for Words`, sourc
 `resource_lookup` reads only Ashita's local resource manager and string tables. It is useful for decoding raw ids from other endpoints, such as inventory item ids, buff/status ids, spell ids, ability ids, key item ids, and zone ids. Name lookups return bounded local matches and do not query wiki data, server state, market prices, mission variables, or any gameplay action surface. Fragment lookups default to bounded scans; exact id lookups are not scan-limited.
 
 `currency_state` stays inside the same read-only boundary. It reads gil from the local inventory mirror, reads point balances only when AshitaCore exposes a direct player-memory getter, and aggregates physical currency-like items from inventory. CatsEyeXI's full Trove currency list is only returned after the client has passively received those server-provided entries from normal gameplay or another addon; AshitaMCP does not send the Trove currency request packet.
+
+### Records of Eminence data boundary
+
+RoE support is passive and evidence-gated:
+
+- Incoming `0x111` packets provide up to 30 selected objective ids and their
+  raw progress counters, plus the separate limited-time objective slot.
+- Incoming `0x112` packets provide four completion-bit pages covering objective
+  ids 0-4095. `completionDataComplete` is true only after all four pages have
+  been seen since the addon loaded.
+- Normal incoming RoE action messages identify the objective id. Their rendered
+  client text is used to learn names and progress targets over time; unresolved
+  ids remain in the response with a null name.
+- Incoming `0x110`/`0x113` packets provide passively observed Sparks and Unity
+  Accolades alongside the objective state.
+
+AshitaMCP never sends RoE request, start, cancel, or claim packets. If it is
+loaded after zoning, selected/completion data may initially be unavailable or
+partial; zoning normally causes the server to send fresh RoE state. The client
+does not expose a trustworthy complete list of objectives currently available
+to undertake through these packets, so the API never labels an unselected
+objective as available. This distinction is intentional for guide generation:
+selected, progress, and observed completion are facts, while availability must
+be confirmed from other evidence.
 
 ## Example MCP Client Config
 
