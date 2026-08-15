@@ -1,6 +1,6 @@
 addon.name      = 'ashitamcp';
 addon.author    = 'EflfK';
-addon.version   = '0.8.0';
+addon.version   = '0.9.0';
 addon.desc      = 'Exposes read-only local AshitaCore state endpoints for a local MCP server.';
 addon.link      = 'https://github.com/EflfK/ashitamcp';
 
@@ -38,6 +38,10 @@ local bridge = T{
         tables = T{ },
         last_observed_at = nil,
     },
+    passive_mission = T{
+        current = nil,
+        observed_at = nil,
+    },
     passive_roe = T{
         selected = T{ },
         selected_observed_at = nil,
@@ -49,6 +53,78 @@ local bridge = T{
         events = T{ },
         pending_messages = T{ },
     },
+};
+
+-- Packet 0x056 subtype 0xFFFF exposes a linear CoP mission value that falls
+-- near, but does not always equal, the mission DAT id. Resolve it to the
+-- greatest known DAT id not exceeding the observed value. Mission names and
+-- ids are factual client data; the packet layout is documented by Windower's
+-- read-only packet field definitions.
+local cop_missions = {
+    { id = 101, name = 'Ancient Flames Beckon' },
+    { id = 110, name = 'The Rites of Life' },
+    { id = 118, name = 'Below the Arks' },
+    { id = 128, name = 'The Mothercrystals' },
+    { id = 137, name = 'The Isle of Forgotten Saints' },
+    { id = 138, name = 'An Invitation West' },
+    { id = 218, name = 'The Lost City' },
+    { id = 228, name = 'Distant Beliefs' },
+    { id = 238, name = 'An Eternal Melody' },
+    { id = 248, name = 'Ancient Vows' },
+    { id = 257, name = 'A Transient Dream' },
+    { id = 258, name = 'The Call of the Wyrmking' },
+    { id = 318, name = 'A Vessel Without a Captain' },
+    { id = 325, name = 'The Road Forks' },
+    { id = 330, name = 'Emerald Waters' },
+    { id = 331, name = 'Vicissitudes' },
+    { id = 335, name = 'Descendants of a Line Lost' },
+    { id = 339, name = 'Louverance' },
+    { id = 340, name = 'Memories of a Maiden' },
+    { id = 341, name = 'Comedy of Errors, Act I' },
+    { id = 345, name = 'Comedy of Errors, Act II' },
+    { id = 349, name = 'Exit Stage Left' },
+    { id = 350, name = 'Tending Aged Wounds' },
+    { id = 358, name = 'Darkness Named' },
+    { id = 367, name = 'The Cradles of Children Lost' },
+    { id = 368, name = 'Sheltering Doubt' },
+    { id = 418, name = 'The Savage' },
+    { id = 428, name = 'The Secrets of Worship' },
+    { id = 438, name = 'Slanderous Utterings' },
+    { id = 447, name = 'The Return Home' },
+    { id = 448, name = 'The Enduring Tumult of War' },
+    { id = 518, name = 'Desires of Emptiness' },
+    { id = 530, name = 'Three Paths' },
+    { id = 540, name = 'Past Sins' },
+    { id = 542, name = 'Southern Legend' },
+    { id = 543, name = 'Partners Without Fame' },
+    { id = 546, name = 'A Century of Hardship' },
+    { id = 549, name = 'Departures' },
+    { id = 550, name = 'The Pursuit of Paradise' },
+    { id = 552, name = 'Spiral' },
+    { id = 553, name = 'Branded' },
+    { id = 556, name = 'Pride and Honor' },
+    { id = 559, name = 'And the Compass Guides' },
+    { id = 560, name = 'Where Messengers Gather' },
+    { id = 562, name = 'Entanglement' },
+    { id = 564, name = 'Head Wind' },
+    { id = 568, name = 'Flames for the Dead' },
+    { id = 577, name = 'Echoes of Time' },
+    { id = 578, name = 'For Whom the Verse Is Sung' },
+    { id = 618, name = 'A Place to Return' },
+    { id = 628, name = 'More Questions Than Answers' },
+    { id = 638, name = 'One to Be Feared' },
+    { id = 647, name = 'In the Light of the Crystal' },
+    { id = 648, name = 'Chains and Bonds' },
+    { id = 718, name = 'Flames in the Darkness' },
+    { id = 728, name = 'Fire in the Eyes of Men' },
+    { id = 738, name = 'Calm Before the Storm' },
+    { id = 748, name = 'The Warrior\'s Path' },
+    { id = 758, name = 'Emptiness Bleeds' },
+    { id = 800, name = 'Garden of Antiquity' },
+    { id = 818, name = 'A Fate Decided' },
+    { id = 828, name = 'When Angels Fall' },
+    { id = 840, name = 'Dawn' },
+    { id = 850, name = 'The Last Verse' },
 };
 
 local containers = {
@@ -1854,6 +1930,51 @@ local function mission_candidate_json(nation, rank)
     return json_array(candidates);
 end
 
+local function resolve_cop_mission(value)
+    if (value == nil or value <= 0) then
+        return nil;
+    end
+
+    local resolved = nil;
+    for _, mission in ipairs(cop_missions) do
+        if (mission.id > value) then
+            break;
+        end
+        resolved = mission;
+    end
+    return resolved;
+end
+
+local function passive_mission_json()
+    local observed = bridge.passive_mission.current ~= nil;
+    local current = bridge.passive_mission.current or { };
+    local cop = resolve_cop_mission(current.cop);
+    local cop_fields = { };
+    append_json_field(cop_fields, 'line', 'Chains of Promathia');
+    append_json_field(cop_fields, 'rawCurrentValue', current.cop);
+    append_json_field(cop_fields, 'resolvedMissionId', cop and cop.id or nil);
+    append_json_field(cop_fields, 'resolvedMission', cop and cop.name or nil);
+    append_json_field(cop_fields, 'resolved', cop ~= nil);
+
+    local raw_fields = { };
+    append_json_field(raw_fields, 'nation', current.nation);
+    append_json_field(raw_fields, 'nationMission', current.nation_mission);
+    append_json_field(raw_fields, 'riseOfTheZilart', current.roz);
+    append_json_field(raw_fields, 'chainsOfPromathia', current.cop);
+    append_json_field(raw_fields, 'seekersOfAdoulin', current.soa);
+    append_json_field(raw_fields, 'rhapsodiesOfVanadiel', current.rov);
+
+    local fields = { };
+    append_json_field(fields, 'source', 'passive incoming packet 0x056 subtype 0xFFFF');
+    append_json_field(fields, 'observed', observed);
+    append_json_field(fields, 'observedAt', bridge.passive_mission.observed_at);
+    append_json_field(fields, 'requiresZoneChange', not observed);
+    append_json_field(fields, 'resolutionRule', 'greatest known mission DAT id less than or equal to the packet value');
+    append_json_raw_field(fields, 'chainsOfPromathia', ('{%s}'):fmt(table.concat(cop_fields, ',')));
+    append_json_raw_field(fields, 'rawCurrentValues', ('{%s}'):fmt(table.concat(raw_fields, ',')));
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
 local function mission_state_json()
     track_endpoint('missionState');
 
@@ -1861,17 +1982,23 @@ local function mission_state_json()
     local nation = safe_read(function () return player:GetNation(); end, nil);
     local rank = safe_read(function () return player:GetRank(); end, nil);
     local warnings = {
-        'The supported AshitaCore player API used here does not expose the current mission log or hidden mission variables.',
-        'Mission candidates are conservative hints from observable nation/rank/key-item state, not authoritative mission progress.',
+        'AshitaCore has no direct mission-log getter; current mission data is captured passively from the normal incoming 0x056 zone packet.',
+        'The mission packet identifies the current mission but not the exact mission substep or whether a particular NPC interaction has already occurred.',
+        'Mission candidates remain conservative hints and should not override an observed packet mission.',
         'This endpoint is read-only and never sends commands, injects packets, feeds input, moves items, or automates gameplay.',
     };
+    if (bridge.passive_mission.current == nil) then
+        table.insert(warnings, 'No mission packet has been observed since the addon loaded; change zones once, then read mission_state again.');
+    end
     local fields = { };
 
     append_json_field(fields, 'schema', 1);
     append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
     append_json_field(fields, 'character', get_character_name());
     append_json_field(fields, 'directMissionLogAvailable', false);
+    append_json_field(fields, 'passiveMissionLogAvailable', bridge.passive_mission.current ~= nil);
     append_json_raw_field(fields, 'player', player_json_body());
+    append_json_raw_field(fields, 'missionLog', passive_mission_json());
     append_json_raw_field(fields, 'missionRelevantKeyItems', key_items_json_body(default_key_item_names));
     append_json_raw_field(fields, 'candidateGuides', mission_candidate_json(nation, rank));
     append_json_raw_field(fields, 'warnings', json_string_array(warnings));
@@ -2835,6 +2962,23 @@ local function packet_read_string(data, offset, max_len)
     return table.concat(bytes);
 end
 
+local function observe_mission_packet(data)
+    -- The subtype is the trailing u16 at 0x24 for every 0x056 variant.
+    if (data == nil or #data < 0x26 or packet_read_u16(data, 0x24) ~= 0xFFFF) then
+        return;
+    end
+
+    bridge.passive_mission.current = T{
+        nation = packet_read_i32(data, 0x04),
+        nation_mission = packet_read_i32(data, 0x08),
+        roz = packet_read_i32(data, 0x0C),
+        cop = packet_read_i32(data, 0x10),
+        soa = packet_read_i32(data, 0x1C),
+        rov = packet_read_i32(data, 0x20),
+    };
+    bridge.passive_mission.observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+end
+
 local function observe_custom_currency_packet(data)
     local action = safe_read(function () return struct.unpack('B', data, 0x04 + 1); end, nil);
     if (action ~= 6) then
@@ -3057,6 +3201,11 @@ ashita.events.register('packet_in', 'currency_observer_cb', function (e)
 
     if (e.id == 0x055) then
         observe_key_item_packet(data);
+        return;
+    end
+
+    if (e.id == 0x056) then
+        observe_mission_packet(data);
         return;
     end
 

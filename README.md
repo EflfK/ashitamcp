@@ -170,10 +170,19 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
 - `visible_entities` - returns nearby rendered entities with bounded distance and result count.
 - `chat_log_tail` - returns recent local Ashita chat log lines for the current character.
 - `mission_guides` - lists mission guides currently built into the server.
-- `mission_state` - returns observed mission context and explicit limitations from live read-only state.
+- `mission_state` - returns observed mission context, including the current
+  Chains of Promathia mission resolved from the normal incoming mission packet.
 - `mission_next_step` - suggests a conservative next mission step from live read-only state plus a built-in guide.
 
-Mission guidance is intentionally confidence-gated. AshitaCore exposes useful player state and key-item checks, but this bridge does not currently have a direct supported endpoint for the in-game mission log or hidden mission variables. The `/mission-state` endpoint returns the observed state, candidate guide hints, and warnings; when the current mission or exact substep is not observable, `mission_next_step` reports low confidence and returns missing state instead of pretending to know.
+Mission guidance is intentionally confidence-gated. AshitaCore has no direct
+mission-log getter, so the addon passively observes the normal incoming `0x056`
+mission packet. Subtype `0xFFFF` provides the current Chains of Promathia value;
+`/mission-state` resolves it to the greatest known mission DAT id less than or
+equal to that value and also returns the raw value. This packet is normally sent
+on zone-in, so after loading or reloading the addon, change zones once before
+expecting mission data. It identifies the current mission, not the exact substep
+or whether a particular NPC interaction has already happened. No packet is
+requested or injected.
 
 The initial built-in guide seed is Windurst Mission 2-1, `Lost for Words`, sourced from BG Wiki. Add more guides as plain data/code reviewable records; do not add any action-taking behavior.
 

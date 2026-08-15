@@ -43,7 +43,7 @@ public static class MissionTools
     }
 
     [McpServerTool]
-    [Description("Returns read-only observed mission context from AshitaCore: player nation/rank/zone, mission-relevant key items, candidate guides, and limitations. Returns JSON.")]
+    [Description("Returns read-only mission context, including passively observed 0x056 mission state, resolved Chains of Promathia mission, player state, key items, and limitations. Returns JSON.")]
     public static string mission_state()
     {
         var read = AshitaBridgeClient.ReadRawEndpoint("/mission-state", "mission state");
