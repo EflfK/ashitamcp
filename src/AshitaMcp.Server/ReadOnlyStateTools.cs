@@ -64,6 +64,11 @@ public static class ReadOnlyStateTools
         ReadEndpoint("/survival-guide-state", "survival guide state");
 
     [McpServerTool]
+    [Description("Returns passively observed Runic Portal staging-point registrations, including whether Nyzul Isle is registered. Manually opening the Runic Portal menu in Aht Urhgan Whitegate refreshes this read-only state. Returns JSON.")]
+    public static string runic_portal_state() =>
+        ReadEndpoint("/runic-portal-state", "Runic Portal state");
+
+    [McpServerTool]
     [Description("Returns the player's current zone, local position, heading, movement speed, and self entity state from AshitaCore. Returns JSON.")]
     public static string position_state() =>
         ReadEndpoint("/position-state", "position state");

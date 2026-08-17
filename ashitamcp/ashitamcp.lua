@@ -42,6 +42,14 @@ local bridge = T{
         current = nil,
         observed_at = nil,
     },
+    passive_runic_portals = T{
+        mask = nil,
+        npc_id = nil,
+        npc_index = nil,
+        npc_name = nil,
+        menu_id = nil,
+        observed_at = nil,
+    },
     passive_roe = T{
         selected = T{ },
         selected_observed_at = nil,
@@ -261,6 +269,17 @@ for _, group in ipairs(home_point_groups) do
         };
     end
 end
+
+-- Runic Portal registration bits passed to the normal Chamber of Passage
+-- menu. Bit 0 is unused; the six staging points occupy bits 1 through 6.
+local runic_portals = {
+    { index = 1, mask = 0x02, name = 'Azouph Isle Staging Point' },
+    { index = 2, mask = 0x04, name = 'Dvucca Isle Staging Point' },
+    { index = 3, mask = 0x08, name = 'Mamool Ja Staging Point' },
+    { index = 4, mask = 0x10, name = 'Halvung Staging Point' },
+    { index = 5, mask = 0x20, name = 'Ilrusi Atoll Staging Point' },
+    { index = 6, mask = 0x40, name = 'Nyzul Isle Staging Point' },
+};
 
 -- Survival Guide registration bits occupy bytes 16-31 of AshitaCore's
 -- 64-byte HomepointMasks block. The destination index is the order used by
@@ -1833,6 +1852,58 @@ local function survival_guide_state_json()
     return ('{%s}'):fmt(table.concat(fields, ','));
 end
 
+local function runic_portal_entry_json(entry)
+    local fields = { };
+    append_json_field(fields, 'index', entry.index);
+    append_json_field(fields, 'mask', entry.mask);
+    append_json_field(fields, 'name', entry.name);
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
+local function runic_portal_state_json()
+    track_endpoint('runicPortalState');
+
+    local observed = bridge.passive_runic_portals.mask ~= nil;
+    local registered = { };
+    if (observed) then
+        for _, entry in ipairs(runic_portals) do
+            if (bit.band(bridge.passive_runic_portals.mask, entry.mask) ~= 0) then
+                table.insert(registered, runic_portal_entry_json(entry));
+            end
+        end
+    end
+
+    local observation_fields = { };
+    append_json_field(observation_fields, 'source', 'passive incoming packet 0x034');
+    append_json_field(observation_fields, 'zoneId', 50);
+    append_json_field(observation_fields, 'zoneName', 'Aht Urhgan Whitegate');
+    append_json_field(observation_fields, 'menuId', bridge.passive_runic_portals.menu_id);
+    append_json_field(observation_fields, 'npcId', bridge.passive_runic_portals.npc_id);
+    append_json_field(observation_fields, 'npcIndex', bridge.passive_runic_portals.npc_index);
+    append_json_field(observation_fields, 'npcName', bridge.passive_runic_portals.npc_name);
+    append_json_field(observation_fields, 'observedAt', bridge.passive_runic_portals.observed_at);
+
+    local nyzul_registered = nil;
+    if (observed) then
+        nyzul_registered = bit.band(bridge.passive_runic_portals.mask, 0x40) ~= 0;
+    end
+
+    local fields = { };
+    append_json_field(fields, 'schema', 1);
+    append_json_field(fields, 'capturedAt', os.date('!%Y-%m-%dT%H:%M:%SZ'));
+    append_json_field(fields, 'character', get_character_name());
+    append_json_field(fields, 'registrationDataAvailable', observed);
+    append_json_field(fields, 'registrationMask', bridge.passive_runic_portals.mask);
+    append_json_field(fields, 'nyzulIsleRegistered', nyzul_registered);
+    append_json_field(fields, 'registeredCount', #registered);
+    append_json_raw_field(fields, 'registered', json_array(registered));
+    append_json_raw_field(fields, 'observation', ('{%s}'):fmt(table.concat(observation_fields, ',')));
+    if (not observed) then
+        append_json_field(fields, 'warning', 'Runic Portal registration data has not been observed since this addon was loaded. Manually open the Runic Portal menu in Aht Urhgan Whitegate\'s Chamber of Passage, then query this endpoint again.');
+    end
+    return ('{%s}'):fmt(table.concat(fields, ','));
+end
+
 local function wallet_json_body()
     track_endpoint('wallet');
     bridge.state_requests = bridge.state_requests + 1;
@@ -2765,6 +2836,11 @@ local function handle_http_request(client, line)
         return true;
     end
 
+    if (path == '/runic-portal-state') then
+        send_http_response(client, 200, 'application/json; charset=utf-8', runic_portal_state_json());
+        return true;
+    end
+
     if (path == '/wallet') then
         send_http_response(client, 200, 'application/json; charset=utf-8', wallet_json_body());
         return true;
@@ -3193,6 +3269,33 @@ local function observe_roe_text(message)
     table.remove(bridge.passive_roe.pending_messages, pending_index);
 end
 
+local function observe_runic_portal_packet(data)
+    -- Incoming 0x034 layout: NPC id at 0x04, eight 32-bit menu parameters
+    -- at 0x08, NPC index at 0x28, zone at 0x2A, and menu id at 0x2C.
+    -- The Whitegate Runic Portal uses menu 101 and passes the registration
+    -- mask as its second parameter.
+    local zone_id = packet_read_u16(data, 0x2A);
+    local menu_id = packet_read_u16(data, 0x2C);
+    if (zone_id ~= 50 or menu_id ~= 101) then
+        return;
+    end
+
+    local npc_index = packet_read_u16(data, 0x28);
+    local entity = safe_read(function () return AshitaCore:GetMemoryManager():GetEntity(); end, nil);
+    local npc_name = entity ~= nil and clean_string(safe_read(function () return entity:GetName(npc_index); end, '')) or '';
+    if (npc_name:lower() ~= 'runic portal') then
+        return;
+    end
+
+    local registration_mask = packet_read_u32(data, 0x0C);
+    bridge.passive_runic_portals.mask = registration_mask;
+    bridge.passive_runic_portals.npc_id = packet_read_u32(data, 0x04);
+    bridge.passive_runic_portals.npc_index = npc_index;
+    bridge.passive_runic_portals.npc_name = npc_name;
+    bridge.passive_runic_portals.menu_id = menu_id;
+    bridge.passive_runic_portals.observed_at = os.date('!%Y-%m-%dT%H:%M:%SZ');
+end
+
 ashita.events.register('packet_in', 'currency_observer_cb', function (e)
     local data = e.data or e.data_modified;
     if (data == nil) then
@@ -3211,6 +3314,11 @@ ashita.events.register('packet_in', 'currency_observer_cb', function (e)
 
     if (e.id == 0x029) then
         observe_roe_action_message(data);
+        return;
+    end
+
+    if (e.id == 0x034) then
+        observe_runic_portal_packet(data);
         return;
     end
 

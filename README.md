@@ -20,6 +20,7 @@ http://127.0.0.1:19771/inventory-summary
 http://127.0.0.1:19771/player
 http://127.0.0.1:19771/home-point-state
 http://127.0.0.1:19771/survival-guide-state
+http://127.0.0.1:19771/runic-portal-state
 http://127.0.0.1:19771/wallet
 http://127.0.0.1:19771/currency-state
 http://127.0.0.1:19771/records-of-eminence-state
@@ -97,6 +98,7 @@ Invoke-RestMethod 'http://127.0.0.1:19771/inventory-summary?limit=250&duplicateL
 Invoke-RestMethod http://127.0.0.1:19771/player
 Invoke-RestMethod http://127.0.0.1:19771/home-point-state
 Invoke-RestMethod http://127.0.0.1:19771/survival-guide-state
+Invoke-RestMethod http://127.0.0.1:19771/runic-portal-state
 Invoke-RestMethod http://127.0.0.1:19771/wallet
 Invoke-RestMethod http://127.0.0.1:19771/currency-state
 Invoke-RestMethod 'http://127.0.0.1:19771/records-of-eminence-state?eventLimit=20'
@@ -145,6 +147,9 @@ The process speaks MCP over stdio. Logs go to stderr so stdout remains reserved 
 - `survival_guide_state` - returns named registered Survival Guide travel-book
   destinations decoded from bytes 16-31 of AshitaCore's read-only travel
   registration masks, plus the raw Survival Guide mask and any unmapped set bits.
+- `runic_portal_state` - returns staging-point registrations, including Nyzul
+  Isle, after passively observing the normal Runic Portal menu in Aht Urhgan
+  Whitegate's Chamber of Passage. It never opens or operates the menu.
 - `wallet_state` - returns the current gil balance.
 - `currency_state` - returns gil, directly readable point balances, currency-like inventory items, and passively observed CatsEyeXI currency entries.
 - `records_of_eminence_state` - returns the selected RoE objectives and raw
